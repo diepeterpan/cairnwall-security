@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { CheckCircle2, RefreshCw, ShieldAlert, ShieldCheck, ShieldOff, Loader2, ArrowUpDown, ArrowUp, ArrowDown } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -159,19 +160,6 @@ export function PortsAudit() {
       await qc.invalidateQueries({ queryKey: ['ports-audit'] });
     } catch (e) { setErr((e as Error).message); }
     finally { setSavingException(false); }
-  };
-
-  const revokeFirewallRisk = async (portKey: string) => {
-    setMsg(''); setErr('');
-    try {
-      await toast.runAction(
-        'Reverting firewall risk acceptance...',
-        'Firewall risk acceptance reverted.',
-        () => apiFetch(`/api/v1/firewall/exception/${encodeURIComponent(portKey)}`, { method: 'DELETE' }),
-      );
-      setMsg('Firewall exception reverted.');
-      await qc.invalidateQueries({ queryKey: ['ports-audit'] });
-    } catch (e) { setErr((e as Error).message); }
   };
 
   const applyFirewall = async (targetMode: 'readonly' | 'managed' | 'disabled') => {
@@ -528,23 +516,19 @@ export function PortsAudit() {
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span>{p.summary}</span>
                     {isAdmin && (p.risk_accepted ? (
-                      <InlineConfirmButton
-                        confirmLabel="Confirm Revert"
-                        tone="warning"
-                        compact
-                        onConfirm={() => revokeFirewallRisk(p.port_key)}
+                      <Link
+                        to="/risks?status=allowlisted&module=port_audit"
                         className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 text-xs hover:bg-stone-100 dark:hover:bg-stone-800 shrink-0"
                       >
-                        Revert Acceptance
-                      </InlineConfirmButton>
-                    ) : (p.ufw_bypass_risk || p.risk_level !== 'low') && acceptingKey !== p.port_key ? (
-                      <button
-                        type="button"
-                        onClick={() => { setAcceptingKey(p.port_key); setRiskReason(''); setRiskDays(0); }}
+                        View in Risk Management →
+                      </Link>
+                    ) : (p.ufw_bypass_risk || p.risk_level !== 'low') ? (
+                      <Link
+                        to="/risks?module=port_audit"
                         className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 text-xs hover:bg-stone-100 dark:hover:bg-stone-800 shrink-0"
                       >
-                        Accept Risk
-                      </button>
+                        Manage in Risk Management →
+                      </Link>
                     ) : null)}
                   </div>
                   {p.risk_accepted && p.exception_reason && (
@@ -555,44 +539,6 @@ export function PortsAudit() {
                         {p.exception_at ? ` on ${new Date(p.exception_at).toLocaleString()}` : ''}
                         {p.exception_expires_at ? ` (expires ${new Date(p.exception_expires_at).toLocaleDateString()})` : ' (permanent)'}
                       </span>
-                    </div>
-                  )}
-                  {acceptingKey === p.port_key && isAdmin && (
-                    <div className="p-2.5 rounded-lg bg-stone-50 dark:bg-stone-950/60 border border-stone-200 dark:border-stone-800 space-y-2">
-                      <div className="flex flex-wrap gap-2">
-                        <input
-                          type="text"
-                          value={riskReason}
-                          onChange={(e) => setRiskReason(e.target.value)}
-                          placeholder="Reason (e.g., Reverse proxy / LAN-only service)"
-                          className="flex-1 min-w-[200px] px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-                        />
-                        <select
-                          value={riskDays}
-                          onChange={(e) => setRiskDays(Number(e.target.value))}
-                          className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-xs"
-                        >
-                          <option value={0}>Permanent</option>
-                          <option value={30}>30 days</option>
-                          <option value={90}>90 days</option>
-                          <option value={180}>180 days</option>
-                        </select>
-                        <button
-                          type="button"
-                          disabled={!riskReason.trim()}
-                          onClick={() => void acceptFirewallRisk([p.port_key])}
-                          className="px-2.5 py-1 rounded bg-slate-700 hover:bg-slate-800 text-white text-xs font-medium disabled:opacity-50"
-                        >
-                          Save
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setAcceptingKey(null)}
-                          className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 text-xs"
-                        >
-                          Cancel
-                        </button>
-                      </div>
                     </div>
                   )}
                 </td>

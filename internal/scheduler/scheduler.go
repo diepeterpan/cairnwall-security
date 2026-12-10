@@ -397,25 +397,38 @@ func (s *Scheduler) runPortAudit(ctx context.Context, nodeID, triggerType string
 
 	var findings []*pb.ScanFinding
 	seenBypass := map[string]bool{}
+	seenExposed := map[string]bool{}
 	for _, p := range audit.GetPorts() {
+		target := p.GetContainerName()
+		if target == "" {
+			target = p.GetProcessName()
+		}
+		if target == "" {
+			target = "unknown"
+		}
+		portKey := strings.ToLower(fmt.Sprintf("%s:%d:%s", p.GetProtocol(), p.GetPort(), strings.ReplaceAll(target, " ", "_")))
 		if p.GetUfwBypassRisk() {
-			target := p.GetContainerName()
-			if target == "" {
-				target = p.GetProcessName()
-			}
-			if target == "" {
-				target = "unknown"
-			}
-			key := strings.ToLower(fmt.Sprintf("%s:%d:%s", p.GetProtocol(), p.GetPort(), strings.ReplaceAll(target, " ", "_")))
-			if seenBypass[key] {
+			if seenBypass[portKey] {
 				continue
 			}
-			seenBypass[key] = true
+			seenBypass[portKey] = true
 			findings = append(findings, &pb.ScanFinding{
 				RuleId:   "docker_ufw_bypass",
 				Severity: "high",
 				Title:    "Docker Container Bypasses Host Firewall",
 				Target:   p.GetContainerName() + ":" + strconv.Itoa(int(p.GetPort())),
+				Detail:   p.GetSummary(),
+			})
+		} else if p.GetRiskLevel() != "low" && p.GetRiskLevel() != "" {
+			if seenExposed[portKey] {
+				continue
+			}
+			seenExposed[portKey] = true
+			findings = append(findings, &pb.ScanFinding{
+				RuleId:   "port_exposed",
+				Severity: p.GetRiskLevel(),
+				Title:    fmt.Sprintf("Exposed Port %s %d (%s)", strings.ToUpper(p.GetProtocol()), p.GetPort(), target),
+				Target:   portKey,
 				Detail:   p.GetSummary(),
 			})
 		}

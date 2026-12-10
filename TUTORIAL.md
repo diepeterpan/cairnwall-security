@@ -21,7 +21,7 @@ This guide walks you end-to-end from a fresh install to daily monitoring, multi-
 9. [Multi-Node Enrollment](#9-multi-node-enrollment)
 10. [Schedules, Resource Priority & Live Logs](#10-schedules-resource-priority--live-logs)
 11. [Alerts & Notifications](#11-alerts--notifications)
-12. [Triaging & Resolving Findings](#12-triaging--resolving-findings)
+12. [Risk Management (Triaging & Resolving)](#12-risk-management-triaging--resolving)
 13. [Daily Monitoring & Routine Maintenance](#13-daily-monitoring--routine-maintenance)
 14. [Troubleshooting & Emergency Recovery](#14-troubleshooting--emergency-recovery)
 
@@ -192,7 +192,7 @@ Open **Hardening** to review SSH, kernel (`sysctl`), and OS security posture.
 ![Host Hardening](docs/screenshots/07-hardening.png)
 
 - **One-Click Fixes:** Supported checks (such as disabling root SSH login or tightening kernel network parameters) have a **Fix** button.
-- **Accept Risk / Exceptions:** For homelab-specific choices (e.g. keeping SSH password auth on a LAN-only box), click **Accept Risk**, provide a reason, and optionally set an expiry.
+- **Accept Risk / Exceptions:** Use the **Manage in Risk Management →** shortcut to accept/allowlist any check with a reason and optional expiry.
 - **OS Package Updates:** When `apt` reports pending updates, an amber banner appears with **Apply Security Updates** (runs `apt-get update && apt-get upgrade -y` in the background with live streaming logs).
 - **Reboot Required:** If a kernel update requires a reboot, an alert banner lets you reboot safely from the UI.
 
@@ -211,7 +211,7 @@ Open **Ports & Firewall** to inspect every listening TCP/UDP port and manage UFW
 - **Full Managed:** Manage allow/deny rules directly in the UI. Every change includes a **60-second automatic rollback** timer — if you lock yourself out and don't click **Confirm**, Cairnwall restores the previous ruleset automatically.
 - **Disabled:** Turns off firewall management.
 
-> **Docker Bypass Protection:** Docker publishes ports via `iptables`, bypassing normal UFW `INPUT` rules. Cairnwall detects exposed container ports and (in `Full Managed` mode) enforces rules in the `DOCKER-USER` chain. You can also mark intentional LAN-exposed ports as **Risk Exceptions**.
+> **Docker Bypass Protection:** Docker publishes ports via `iptables`, bypassing normal UFW `INPUT` rules. Cairnwall detects exposed container ports and (in `Full Managed` mode) enforces rules in the `DOCKER-USER` chain. Intentional LAN-exposed ports can be accepted in **Risk Management**.
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -230,7 +230,7 @@ Open **Containers** to monitor running Docker containers on the host.
    - **Smart Skip:** Images whose `ImageId` and Trivy CVE DB timestamp haven't changed since the last scan are skipped automatically (use **Force rescan** to override).
    - **CVE DB Updates:** If the Trivy CVE DB is >48 hours old, Cairnwall shows an amber warning and an **Update CVE DB** button.
    - **Registry Update Check:** Click **Check Registry Updates** to query remote registry digests (`HEAD` request, zero pull quota) and spot `Update Available` or `Restart Pending` containers.
-   - **Inline Finding Triage:** Click any container row with findings to **Acknowledge**, **Snooze 24h**, or **Resolve** directly.
+   - **Risk Triage:** Click any container row with findings to expand details and jump to **Manage in Risk Management →**.
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -279,20 +279,24 @@ Open **Alerts & Notifications** to receive alerts for findings, failed jobs, and
 
 ---
 
-## 12. Triaging & Resolving Findings
+## 12. Risk Management (Triaging & Resolving)
 
-Open **Findings** for a unified list of issues across all scanners, port audits, container CVEs, and maintenance checks.
+Open **Risk Management** (or click the **Unresolved Risks** tile on Overview) for a single unified view of every actionable item across scanners, built-in hardening checks, Lynis warnings, exposed/bypass ports, container CVEs, and DB/OS maintenance checks.
 
-![Findings](docs/screenshots/12-findings.png)
+![Risk Management](docs/screenshots/12-findings.png)
 
-### Finding Statuses
+### Grouped View, Select All & Bulk Actions
+- Items are grouped by **Module → Sub-Module** (e.g., `Host Hardening → SSH & Kernel Checks`, `Ports & Firewall → Exposed Ports`, `Container Security → Trivy Image CVEs`), with a **Grouped / Flat** toggle.
+- Check individual rows or click **Select All** on any Module or Sub-Module header to apply **Acknowledge**, **Snooze 24h / 7d**, **Accept / Allowlist** (with one shared **Reason** and optional **Expiry**: Permanent, 30d, 90d, 365d), **Resolve**, or **Reopen** in bulk.
+
+### Risk Statuses
 - **Open:** Active issue requiring review.
 - **Acknowledged:** You've seen it and are tracking it (keeps amber/red posture until resolved or allowlisted).
 - **Snoozed (`24h` / `7d`):** Temporarily muted until the timer expires.
-- **Allowlisted:** Permanently accepted with a recorded reason (stops turning Overview tiles amber/red).
+- **Accepted / Allowlisted:** Permanently or temporarily accepted with a recorded reason (stops turning Overview tiles amber/red).
 - **Resolved:** Issue fixed (or automatically resolved when a subsequent scan/DB update confirms it is gone).
 
-### Quick Actions on Findings
+### Quick Actions
 - **`Fix on Hardening →`**: Jumps straight to `/hardening` for `hardening` items.
 - **`Quarantine File`**: Safely moves YARA/rkhunter/ClamAV file detections into `/var/lib/cairnwall/quarantine` (`0600`).
 - **Trivy CVE Badges**: Shows **`Update Available`** (upstream registry has a newer image digest) or **`Awaiting Upstream Rebuild`** alongside `FixedVersion`.

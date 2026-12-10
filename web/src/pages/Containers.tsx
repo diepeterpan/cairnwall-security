@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, ChevronDown, ChevronRight, Globe, Play, RefreshCw, ShieldAlert, ShieldCheck, AlertTriangle, Loader2, Save } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -119,7 +120,6 @@ export function Containers() {
   const [checkingRegistry, setCheckingRegistry] = useState(false);
   const [startingModule, setStartingModule] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [busyFindingId, setBusyFindingId] = useState<string | null>(null);
 
   useEffect(() => {
     const cfg = configsData?.trivy?.active_config;
@@ -228,26 +228,6 @@ export function Containers() {
       toast.push('error', (err as Error).message);
     } finally {
       setStartingModule(null);
-    }
-  };
-
-  const handleFindingStatus = async (
-    findingId: string,
-    status: 'acknowledged' | 'snoozed' | 'resolved',
-  ) => {
-    setBusyFindingId(findingId);
-    try {
-      await apiFetch(`/api/v1/findings/${findingId}/status`, {
-        method: 'POST',
-        body: JSON.stringify(status === 'snoozed' ? { status, snooze_hours: 24 } : { status }),
-      });
-      toast.push('success', `Finding marked as ${status}.`);
-      qc.invalidateQueries({ queryKey: ['containers', activeNodeId] });
-      qc.invalidateQueries({ queryKey: ['findings'] });
-    } catch (err) {
-      toast.push('error', (err as Error).message);
-    } finally {
-      setBusyFindingId(null);
     }
   };
 
@@ -650,41 +630,13 @@ export function Containers() {
                                   )}
                                 </div>
                                 {canOperate && f.status === 'open' && (
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    <button
-                                      type="button"
-                                      disabled={busyFindingId === f.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleFindingStatus(f.id, 'acknowledged');
-                                      }}
-                                      className="px-2 py-1 rounded border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] font-medium"
-                                    >
-                                      Acknowledge
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyFindingId === f.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleFindingStatus(f.id, 'snoozed');
-                                      }}
-                                      className="px-2 py-1 rounded border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] font-medium"
-                                    >
-                                      Snooze 24h
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={busyFindingId === f.id}
-                                      onClick={(e) => {
-                                        e.stopPropagation();
-                                        void handleFindingStatus(f.id, 'resolved');
-                                      }}
-                                      className="px-2 py-1 rounded bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-medium"
-                                    >
-                                      Resolve
-                                    </button>
-                                  </div>
+                                  <Link
+                                    to={`/risks?module=${encodeURIComponent(f.module)}`}
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-[11px] font-medium shrink-0"
+                                  >
+                                    Manage in Risk Management →
+                                  </Link>
                                 )}
                               </div>
                             ))}

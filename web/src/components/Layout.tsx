@@ -28,7 +28,7 @@ import { useNodes } from '../context/NodeContext';
 
 const navItems = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
-  { to: '/findings', label: 'Findings', icon: ShieldAlert },
+  { to: '/risks', label: 'Risk Management', icon: ShieldAlert },
   { to: '/ids', label: 'IDS & Bans', icon: Ban },
   { to: '/malware', label: 'Malware & Scans', icon: Bug },
   { to: '/hardening', label: 'Hardening', icon: ShieldPlus },

@@ -704,7 +704,7 @@ export function Overview() {
 
         <button
           type="button"
-          onClick={() => navigate('/findings')}
+          onClick={() => navigate('/risks')}
           className={`lg:col-span-3 p-4 rounded-xl border text-left transition-colors flex flex-col justify-between ${
             findingsTileTone === 'red'
               ? 'bg-red-50 border-red-300 text-red-950 hover:border-red-400 dark:bg-red-950/35 dark:border-red-800 dark:text-red-100'
@@ -714,7 +714,7 @@ export function Overview() {
           }`}
         >
           <div className="flex items-center justify-between text-xs opacity-75 mb-1">
-            <span>Unresolved Findings</span>
+            <span>Unresolved Risks</span>
             {findingsTileTone === 'green' ? (
               <CheckCircle2 className="h-4 w-4 text-emerald-600" />
             ) : (
@@ -775,7 +775,7 @@ export function Overview() {
                   <strong>Host Reboot Required:</strong> {rebootFinding.detail || 'Kernel/system updates require a reboot.'}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => navigate('/findings?module=hardening')} className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium">
+                  <button type="button" onClick={() => navigate('/risks?module=hardening')} className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium">
                     Snooze / Review
                   </button>
                   {user?.role === 'admin' && (
@@ -805,7 +805,7 @@ export function Overview() {
                   <strong>Node mTLS Certificate Expiring:</strong> {certFinding.detail}
                 </div>
                 <div className="flex items-center gap-2">
-                  <button type="button" onClick={() => navigate('/findings?module=agent')} className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium">
+                  <button type="button" onClick={() => navigate('/risks?module=agent')} className="px-2.5 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 hover:bg-amber-100 dark:hover:bg-amber-900/40 font-medium">
                     Snooze / Review
                   </button>
                   {user?.role === 'admin' && activeNodeId !== 'local' && (

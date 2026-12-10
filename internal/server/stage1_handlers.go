@@ -23,9 +23,10 @@ import (
 )
 
 func (a *App) registerStage1Routes(mux *http.ServeMux) {
-	// Findings
+	// Findings / Risk Management
 	mux.Handle("GET /api/v1/findings", a.requireRole("viewer", http.HandlerFunc(a.handleListFindings)))
 	mux.Handle("POST /api/v1/findings/{id}/status", a.requireRole("operator", http.HandlerFunc(a.handleUpdateFindingStatus)))
+	mux.Handle("POST /api/v1/findings/bulk-status", a.requireRole("operator", http.HandlerFunc(a.handleBulkUpdateFindingStatus)))
 
 	// IDS / Fail2ban
 	mux.Handle("GET /api/v1/ids/fail2ban", a.requireRole("viewer", http.HandlerFunc(a.handleGetFail2ban)))
@@ -93,6 +94,52 @@ func (a *App) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"findings": rows})
 }
 
+func (a *App) applyFindingStatus(r *http.Request, u authedUser, nodeID, id, status string, snoozeHours int, reason string, expiresDays int) error {
+	var snoozeUntil string
+	if status == "snoozed" {
+		if snoozeHours <= 0 {
+			snoozeHours = 24
+		}
+		snoozeUntil = time.Now().UTC().Add(time.Duration(snoozeHours) * time.Hour).Format(time.RFC3339Nano)
+	}
+	allowReason := reason
+	if status == "allowlisted" && expiresDays > 0 {
+		allowReason = fmt.Sprintf("%s (expires %s)", strings.TrimSpace(reason), time.Now().UTC().Add(time.Duration(expiresDays)*24*time.Hour).Format("2006-01-02"))
+	}
+	if err := a.store.Queries.UpdateFindingStatus(r.Context(), db.UpdateFindingStatusParams{
+		Status:          status,
+		SnoozeUntil:     sqlNullStr(snoozeUntil),
+		AllowlistReason: allowReason,
+		ID:              id,
+	}); err != nil {
+		return err
+	}
+	for _, st := range []string{"allowlisted", "open"} {
+		if rows, lErr := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, st, 200); lErr == nil {
+			for _, f := range rows {
+				if f.ID != id || f.Target == "" {
+					continue
+				}
+				switch f.Module {
+				case "hardening":
+					if status == "allowlisted" {
+						_, _ = a.saveRiskException(r, u, nodeSettingKey(nodeID, "hardening_exception:"), "hardening.accept_risk", f.Target, reason, expiresDays)
+					} else if status == "open" {
+						a.revokeRiskException(r, u, nodeSettingKey(nodeID, "hardening_exception:"), "hardening.revoke_risk", f.Target)
+					}
+				case "port_audit":
+					if status == "allowlisted" {
+						_, _ = a.saveRiskException(r, u, nodeSettingKey(nodeID, "firewall_exception:"), "firewall.accept_risk", f.Target, reason, expiresDays)
+					} else if status == "open" {
+						a.revokeRiskException(r, u, nodeSettingKey(nodeID, "firewall_exception:"), "firewall.revoke_risk", f.Target)
+					}
+				}
+			}
+		}
+	}
+	return nil
+}
+
 func (a *App) handleUpdateFindingStatus(w http.ResponseWriter, r *http.Request) {
 	u := r.Context().Value(userCtxKey).(authedUser)
 	id := r.PathValue("id")
@@ -100,6 +147,7 @@ func (a *App) handleUpdateFindingStatus(w http.ResponseWriter, r *http.Request) 
 		Status      string `json:"status"` // "acknowledged" | "snoozed" | "allowlisted" | "resolved" | "open"
 		SnoozeHours int    `json:"snooze_hours"`
 		Reason      string `json:"reason"`
+		ExpiresDays int    `json:"expires_days"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
@@ -109,38 +157,51 @@ func (a *App) handleUpdateFindingStatus(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "an audit reason is required to allowlist a finding")
 		return
 	}
-	var snoozeUntil string
-	if body.Status == "snoozed" {
-		if body.SnoozeHours <= 0 {
-			body.SnoozeHours = 24
-		}
-		snoozeUntil = time.Now().UTC().Add(time.Duration(body.SnoozeHours) * time.Hour).Format(time.RFC3339Nano)
-	}
-	if err := a.store.Queries.UpdateFindingStatus(r.Context(), db.UpdateFindingStatusParams{
-		Status:          body.Status,
-		SnoozeUntil:     sqlNullStr(snoozeUntil),
-		AllowlistReason: body.Reason,
-		ID:              id,
-	}); err != nil {
+	nodeID := nodeIDFromRequest(r)
+	if err := a.applyFindingStatus(r, u, nodeID, id, body.Status, body.SnoozeHours, body.Reason, body.ExpiresDays); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	nodeID := nodeIDFromRequest(r)
-	for _, st := range []string{"allowlisted", "open"} {
-		if rows, lErr := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, st, 200); lErr == nil {
-			for _, f := range rows {
-				if f.ID == id && f.Module == "hardening" && f.Target != "" {
-					if body.Status == "allowlisted" {
-						_, _ = a.saveRiskException(r, u, nodeSettingKey(nodeID, "hardening_exception:"), "hardening.accept_risk", f.Target, body.Reason, 0)
-					} else if body.Status == "open" {
-						a.revokeRiskException(r, u, nodeSettingKey(nodeID, "hardening_exception:"), "hardening.revoke_risk", f.Target)
-					}
-				}
-			}
-		}
-	}
 	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "finding.status", id, body, "success")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *App) handleBulkUpdateFindingStatus(w http.ResponseWriter, r *http.Request) {
+	u := r.Context().Value(userCtxKey).(authedUser)
+	var body struct {
+		IDs         []string `json:"ids"`
+		Status      string   `json:"status"`
+		SnoozeHours int      `json:"snooze_hours"`
+		Reason      string   `json:"reason"`
+		ExpiresDays int      `json:"expires_days"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if len(body.IDs) == 0 {
+		writeError(w, http.StatusBadRequest, "ids are required")
+		return
+	}
+	if body.Status == "allowlisted" && strings.TrimSpace(body.Reason) == "" {
+		writeError(w, http.StatusBadRequest, "an audit reason is required to allowlist findings")
+		return
+	}
+	nodeID := nodeIDFromRequest(r)
+	updated := 0
+	for _, id := range body.IDs {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if err := a.applyFindingStatus(r, u, nodeID, id, body.Status, body.SnoozeHours, body.Reason, body.ExpiresDays); err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		updated++
+	}
+	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "finding.bulk_status", body.Status, map[string]any{"count": updated, "reason": body.Reason, "expires_days": body.ExpiresDays}, "success")
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "updated": updated})
 }
 
 func (a *App) handleGetFail2ban(w http.ResponseWriter, r *http.Request) {

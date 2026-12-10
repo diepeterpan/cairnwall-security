@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ShieldCheck, ShieldAlert, CheckCircle2, Lock, Loader2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
@@ -45,13 +46,6 @@ export function Hardening() {
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
   const [busyFix, setBusyFix] = useState<string | null>(null);
-  const [acceptingId, setAcceptingId] = useState<string | null>(null);
-  const [riskReason, setRiskReason] = useState('');
-  const [riskDays, setRiskDays] = useState<number>(0);
-  const [acceptingFindingId, setAcceptingFindingId] = useState<string | null>(null);
-  const [findingReason, setFindingReason] = useState('');
-  const [savingException, setSavingException] = useState(false);
-  const [busyFindingId, setBusyFindingId] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
     queryKey: ['hardening'],
@@ -110,62 +104,6 @@ export function Hardening() {
       setMsg(res.message);
       await qc.invalidateQueries({ queryKey: ['hardening'] });
     } catch (e) { setErr((e as Error).message); }
-  };
-
-  const acceptRisk = async (checkId: string) => {
-    if (!riskReason.trim()) return;
-    setMsg(''); setErr('');
-    setSavingException(true);
-    try {
-      await toast.runAction(
-        'Recording risk acceptance...',
-        'Hardening exception recorded.',
-        () =>
-          apiFetch('/api/v1/hardening/exception', {
-            method: 'POST',
-            body: JSON.stringify({ check_id: checkId, reason: riskReason.trim(), expires_days: riskDays }),
-          }),
-      );
-      setAcceptingId(null);
-      setRiskReason('');
-      setRiskDays(0);
-      setMsg('Hardening exception recorded.');
-      await qc.invalidateQueries({ queryKey: ['hardening'] });
-    } catch (e) { setErr((e as Error).message); }
-    finally { setSavingException(false); }
-  };
-
-  const revokeRisk = async (checkId: string) => {
-    setMsg(''); setErr('');
-    try {
-      await toast.runAction(
-        'Reverting risk acceptance...',
-        'Hardening exception reverted.',
-        () => apiFetch(`/api/v1/hardening/exception/${encodeURIComponent(checkId)}`, { method: 'DELETE' }),
-      );
-      setMsg('Hardening exception reverted.');
-      await qc.invalidateQueries({ queryKey: ['hardening'] });
-    } catch (e) { setErr((e as Error).message); }
-  };
-
-  const updateFindingStatus = async (id: string, status: 'allowlisted' | 'resolved' | 'open', reason?: string) => {
-    setMsg(''); setErr('');
-    setBusyFindingId(id);
-    try {
-      await toast.runAction(
-        status === 'allowlisted' ? 'Accepting Lynis warning risk...' : status === 'resolved' ? 'Resolving Lynis warning...' : 'Reverting Lynis warning...',
-        status === 'allowlisted' ? 'Lynis warning risk accepted.' : status === 'resolved' ? 'Lynis warning resolved.' : 'Lynis warning reopened.',
-        () =>
-          apiFetch(`/api/v1/findings/${id}/status`, {
-            method: 'POST',
-            body: JSON.stringify({ status, reason: reason ?? '' }),
-          }),
-      );
-      setAcceptingFindingId(null);
-      setFindingReason('');
-      await qc.invalidateQueries({ queryKey: ['findings'] });
-    } catch (e) { setErr((e as Error).message); }
-    finally { setBusyFindingId(null); }
   };
 
   if (isLoading || !data) return <div className="text-sm text-stone-500">Loading hardening status...</div>;
@@ -352,77 +290,25 @@ export function Hardening() {
                       {busyFix === c.id ? 'Applying...' : 'Apply Safe Fix'}
                     </button>
                   )}
-                  {c.status !== 'pass' && !c.risk_accepted && acceptingId !== c.id && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setAcceptingId(c.id);
-                        setRiskReason('');
-                        setRiskDays(0);
-                      }}
+                  {c.status !== 'pass' && !c.risk_accepted && (
+                    <Link
+                      to="/risks?module=hardening"
                       className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium"
                     >
-                      Accept Risk
-                    </button>
+                      Manage in Risk Management →
+                    </Link>
                   )}
                   {c.risk_accepted && (
-                    <InlineConfirmButton
-                      confirmLabel="Confirm Revert"
-                      tone="warning"
-                      onConfirm={() => revokeRisk(c.id)}
-                      className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-medium"
+                    <Link
+                      to="/risks?status=allowlisted&module=hardening"
+                      className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-medium"
                     >
-                      Revert Acceptance
-                    </InlineConfirmButton>
+                      View in Risk Management →
+                    </Link>
                   )}
                 </div>
               )}
             </div>
-
-            {isAdmin && acceptingId === c.id && (
-              <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                <div className="font-medium">Accept Risk for &ldquo;{c.title}&rdquo;</div>
-                <input
-                  type="text"
-                  placeholder="Required reason (e.g. Tailscale/LAN only, password required for console access)..."
-                  value={riskReason}
-                  onChange={(e) => setRiskReason(e.target.value)}
-                  className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950"
-                />
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <label className="flex items-center gap-2 text-stone-600 dark:text-stone-400">
-                    Review / Expiry:
-                    <select
-                      value={riskDays}
-                      onChange={(e) => setRiskDays(Number(e.target.value))}
-                      className="px-2 py-1 rounded border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950"
-                    >
-                      <option value={0}>Never (permanent until reverted)</option>
-                      <option value={30}>30 days</option>
-                      <option value={90}>90 days</option>
-                    </select>
-                  </label>
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAcceptingId(null)}
-                      className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!riskReason.trim() || savingException}
-                      onClick={() => void acceptRisk(c.id)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-slate-700 hover:bg-slate-800 text-white dark:bg-slate-600 dark:hover:bg-slate-500 font-medium disabled:opacity-50"
-                    >
-                      {savingException && <Loader2 className="h-3 w-3 animate-spin" />}
-                      Save Exception
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
           </div>
         ))}
       </div>
@@ -448,61 +334,15 @@ export function Hardening() {
                   </div>
                   <p className="text-xs text-stone-600 dark:text-stone-300 font-mono break-all">{f.target || f.detail}</p>
                 </div>
-                {canOperate && acceptingFindingId !== f.id && (
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={busyFindingId === f.id}
-                      onClick={() => {
-                        setAcceptingFindingId(f.id);
-                        setFindingReason('');
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium disabled:opacity-50"
-                    >
-                      Accept Risk
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyFindingId === f.id}
-                      onClick={() => void updateFindingStatus(f.id, 'resolved')}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-xs font-medium hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-50"
-                    >
-                      {busyFindingId === f.id && <Loader2 className="h-3 w-3 animate-spin" />}
-                      Resolve
-                    </button>
-                  </div>
+                {canOperate && (
+                  <Link
+                    to="/risks?module=lynis"
+                    className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-medium"
+                  >
+                    Manage in Risk Management →
+                  </Link>
                 )}
               </div>
-              {canOperate && acceptingFindingId === f.id && (
-                <div className="p-3 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 space-y-2 text-xs">
-                  <div className="font-medium">Accept Risk for Lynis Warning</div>
-                  <input
-                    type="text"
-                    placeholder="Required reason (e.g. Lab VM without security repo, internal network only)..."
-                    value={findingReason}
-                    onChange={(e) => setFindingReason(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950"
-                  />
-                  <div className="flex items-center justify-end gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setAcceptingFindingId(null)}
-                      className="px-2.5 py-1 rounded border border-stone-300 dark:border-stone-700"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      disabled={!findingReason.trim() || busyFindingId === f.id}
-                      onClick={() => void updateFindingStatus(f.id, 'allowlisted', findingReason.trim())}
-                      className="inline-flex items-center gap-1.5 px-3 py-1 rounded bg-slate-700 hover:bg-slate-800 text-white dark:bg-slate-600 dark:hover:bg-slate-500 font-medium disabled:opacity-50"
-                    >
-                      {busyFindingId === f.id && <Loader2 className="h-3 w-3 animate-spin" />}
-                      Save Exception
-                    </button>
-                  </div>
-                </div>
-              )}
             </div>
           ))}
           {acceptedLynisWarnings.map((f) => (
@@ -520,14 +360,12 @@ export function Hardening() {
                 )}
               </div>
               {canOperate && (
-                <InlineConfirmButton
-                  confirmLabel="Confirm Revert"
-                  tone="warning"
-                  onConfirm={() => updateFindingStatus(f.id, 'open')}
-                  className="px-3 py-1.5 rounded-lg border border-amber-300 dark:border-amber-800 text-amber-800 dark:text-amber-300 hover:bg-amber-50 dark:hover:bg-amber-950/30 text-xs font-medium"
+                <Link
+                  to="/risks?status=allowlisted&module=lynis"
+                  className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-medium"
                 >
-                  Revert Acceptance
-                </InlineConfirmButton>
+                  View in Risk Management →
+                </Link>
               )}
             </div>
           ))}

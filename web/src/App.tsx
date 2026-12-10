@@ -52,6 +52,7 @@ function AppRoutes() {
       <Routes>
         <Route element={<Layout />}>
           <Route path="/" element={<Overview />} />
+          <Route path="/risks" element={<Findings />} />
           <Route path="/findings" element={<Findings />} />
           <Route path="/ids" element={<IDSBans />} />
           <Route path="/malware" element={<MalwareScans />} />
