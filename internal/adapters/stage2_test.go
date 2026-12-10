@@ -92,4 +92,15 @@ func TestParseStage2Outputs(t *testing.T) {
 	if tErr != nil || trivyFinding == nil || trivyFinding.Severity != "critical" || trivyFinding.Target != "nginx:1.25" {
 		t.Fatalf("unexpected trivy finding: %+v err=%v", trivyFinding, tErr)
 	}
+
+	var streamed []string
+	out, sErr := adapters.StreamCommand(t.Context(), nil, func(line string) {
+		streamed = append(streamed, line)
+	}, "sh", "-c", "echo line1; echo line2 >&2; sleep 0.05; echo line3")
+	if sErr != nil {
+		t.Fatalf("StreamCommand failed: %v (out=%q)", sErr, out)
+	}
+	if len(streamed) != 3 || streamed[0] != "line1" || streamed[1] != "line2" || streamed[2] != "line3" {
+		t.Fatalf("unexpected streamed lines: %+v", streamed)
+	}
 }

@@ -154,7 +154,12 @@ func StreamCommand(ctx context.Context, env []string, onLine func(string), name 
 		_ = pr.Close()
 		return "", err
 	}
-	_ = pw.Close()
+	waitCh := make(chan error, 1)
+	go func() {
+		wErr := cmd.Wait()
+		_ = pw.Close()
+		waitCh <- wErr
+	}()
 
 	var lines []string
 	rd := bufio.NewReaderSize(pr, 64*1024)
@@ -172,7 +177,7 @@ func StreamCommand(ctx context.Context, env []string, onLine func(string), name 
 		}
 	}
 	_ = pr.Close()
-	err := cmd.Wait()
+	err := <-waitCh
 	return strings.TrimSpace(strings.Join(lines, "\n")), err
 }
 
