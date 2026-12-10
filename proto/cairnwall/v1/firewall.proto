@@ -1,0 +1,74 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+service FirewallAuditService {
+  rpc AuditPortsAndDocker(AuditPortsAndDockerRequest) returns (AuditPortsAndDockerResponse);
+  rpc GetFirewallConfig(GetFirewallConfigRequest) returns (GetFirewallConfigResponse);
+  rpc ApplyFirewallRuleset(ApplyFirewallRulesetRequest) returns (ApplyFirewallRulesetResponse);
+  rpc ConfirmFirewallRuleset(ConfirmFirewallRulesetRequest) returns (ConfirmFirewallRulesetResponse);
+}
+
+message GetFirewallConfigRequest {}
+
+message FirewallRule {
+  uint32 port = 1;
+  string protocol = 2; // "tcp" | "udp" | "any"
+  string action = 3;   // "allow" | "deny"
+  string from_cidr = 4; // e.g. "any" or "192.168.1.0/24"
+  string comment = 5;
+}
+
+message GetFirewallConfigResponse {
+  string ownership_mode = 1; // "readonly" | "managed" | "disabled"
+  bool ufw_installed = 2;
+  bool ufw_active = 3;
+  bool docker_user_enforced = 4;
+  repeated FirewallRule rules = 5;
+  bool rollback_pending = 6;
+  int32 rollback_seconds_left = 7;
+}
+
+message ApplyFirewallRulesetRequest {
+  string ownership_mode = 1; // "readonly" | "managed" | "disabled"
+  bool docker_user_enforced = 2;
+  repeated FirewallRule rules = 3;
+  uint32 web_port = 4;
+}
+
+message ApplyFirewallRulesetResponse {
+  bool success = 1;
+  string message = 2;
+  bool needs_confirmation = 3;
+  uint32 confirm_timeout_seconds = 4;
+}
+
+message ConfirmFirewallRulesetRequest {}
+
+message ConfirmFirewallRulesetResponse {
+  bool confirmed = 1;
+  string message = 2;
+}
+
+message AuditPortsAndDockerRequest {}
+
+message ListeningPort {
+  string protocol = 1;       // "tcp" | "udp"
+  string bind_address = 2;   // "127.0.0.1" | "0.0.0.0" | "::"
+  uint32 port = 3;
+  string process_name = 4;
+  uint32 pid = 5;
+  string scope = 6;          // "localhost" | "lan_or_public"
+  bool docker_exposed = 7;
+  string container_name = 8;
+  bool ufw_bypass_risk = 9;
+  string risk_level = 10;    // "low" | "medium" | "high"
+  string summary = 11;
+}
+
+message AuditPortsAndDockerResponse {
+  bool ufw_installed = 1;
+  bool ufw_active = 2;
+  string ufw_default_incoming = 3;
+  repeated ListeningPort ports = 4;
+}

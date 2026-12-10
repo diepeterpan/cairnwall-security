@@ -1,0 +1,97 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+service QuarantineService {
+  rpc QuarantineFile(QuarantineFileRequest) returns (QuarantineFileResponse);
+  rpc ListQuarantine(ListQuarantineRequest) returns (ListQuarantineResponse);
+  rpc RestoreQuarantineFile(RestoreQuarantineFileRequest) returns (RestoreQuarantineFileResponse);
+  rpc DeleteQuarantineFile(DeleteQuarantineFileRequest) returns (DeleteQuarantineFileResponse);
+}
+
+message QuarantineFileRequest {
+  string path = 1;
+  string reason = 2;
+}
+
+message QuarantineFileResponse {
+  bool success = 1;
+  string id = 2;
+  string message = 3;
+}
+
+message QuarantineItem {
+  string id = 1;
+  string original_path = 2;
+  string vault_path = 3;
+  string sha256 = 4;
+  uint64 size_bytes = 5;
+  string reason = 6;
+  string quarantined_at = 7;
+}
+
+message ListQuarantineRequest {}
+
+message ListQuarantineResponse {
+  repeated QuarantineItem items = 1;
+}
+
+message RestoreQuarantineFileRequest {
+  string id = 1;
+}
+
+message RestoreQuarantineFileResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message DeleteQuarantineFileRequest {
+  string id = 1;
+}
+
+message DeleteQuarantineFileResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+service HardeningService {
+  rpc GetHardeningSummary(GetHardeningSummaryRequest) returns (GetHardeningSummaryResponse);
+  rpc ApplyHardeningFix(ApplyHardeningFixRequest) returns (ApplyHardeningFixResponse);
+  rpc ConfirmHardeningChange(ConfirmHardeningChangeRequest) returns (ConfirmHardeningChangeResponse);
+}
+
+message GetHardeningSummaryRequest {}
+
+message HardeningCheck {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  string status = 4; // "pass" | "action_needed" | "blocked"
+  string block_reason = 5;
+  bool fix_supported = 6;
+  bool requires_confirm = 7;
+}
+
+message GetHardeningSummaryResponse {
+  uint32 lynis_score = 1;
+  bool lynis_installed = 2;
+  bool ssh_confirm_pending = 3;
+  repeated HardeningCheck checks = 4;
+}
+
+message ApplyHardeningFixRequest {
+  string fix_id = 1; // "ssh_disable_password_auth" | "enable_unattended_upgrades"
+}
+
+message ApplyHardeningFixResponse {
+  bool success = 1;
+  string message = 2;
+  bool needs_confirmation = 3;
+}
+
+message ConfirmHardeningChangeRequest {}
+
+message ConfirmHardeningChangeResponse {
+  bool confirmed = 1;
+  string message = 2;
+}

@@ -1,0 +1,24 @@
+services:
+  cairnwall:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: cairnwall
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      - cairnwall_data:/data
+      - /run/cairnwall:/run/cairnwall
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      # Optional: set CAIRNWALL_MASTER_KEY for deterministic column encryption key
+      # Optional: set CAIRNWALL_TRUSTED_PROXIES=172.18.0.0/16,127.0.0.1/32 when behind Caddy/Traefik
+      # Optional: TOTP MFA is disabled by default for homelab use (CAIRNWALL_DISABLE_TOTP=true / CAIRNWALL_NO_TOTP=true).
+      # Set CAIRNWALL_ENABLE_TOTP=true (or CAIRNWALL_DISABLE_TOTP=false) to require TOTP 2FA.
+      CAIRNWALL_DISABLE_TOTP: "true"
+      CAIRNWALL_LISTEN: ":8443"
+
+volumes:
+  cairnwall_data:

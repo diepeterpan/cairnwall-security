@@ -1,0 +1,23 @@
+# Binaries & build outputs
+bin/
+dist/
+web/dist/
+web/node_modules/
+*.exe
+*.test
+*.out
+coverage.out
+
+# Local data / secrets
+data/
+*.db
+*.db-wal
+*.db-shm
+*.key
+.env
+.env.*
+
+# IDE / OS
+.DS_Store
+.idea/
+.vscode/

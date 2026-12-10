@@ -1,0 +1,41 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+service ProvisionService {
+  rpc DetectTools(DetectToolsRequest) returns (DetectToolsResponse);
+  rpc InstallApprovedModule(InstallApprovedModuleRequest) returns (stream InstallProgress);
+}
+
+message DetectToolsRequest {}
+
+message ToolStatus {
+  string id = 1;               // e.g., "fail2ban", "yara", "rkhunter", "ufw", "nftables", "lynis", "aide", "clamav"
+  string display_name = 2;
+  string description = 3;
+  bool installed = 4;
+  bool service_active = 5;
+  string version = 6;
+  repeated string apt_packages = 7;
+  uint32 estimated_idle_ram_mb = 8;
+  uint32 estimated_peak_ram_mb = 9;
+  uint32 stage = 10;           // 1 or 2
+  bool install_supported = 11; // true if allowlisted for Stage 0/1 guided install
+}
+
+message DetectToolsResponse {
+  repeated ToolStatus tools = 1;
+}
+
+message InstallApprovedModuleRequest {
+  string module_id = 1;
+  bool admin_approved = 2;
+}
+
+message InstallProgress {
+  string line = 1;
+  bool is_stderr = 2;
+  bool done = 3;
+  bool success = 4;
+  string error_message = 5;
+}

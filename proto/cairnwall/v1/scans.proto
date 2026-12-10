@@ -1,0 +1,126 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service ScanService {
+  rpc StartScan(StartScanRequest) returns (StartScanResponse);
+  rpc GetJobStatus(GetJobStatusRequest) returns (GetJobStatusResponse);
+  rpc StreamJobLogs(StreamJobLogsRequest) returns (stream JobLogLine);
+  rpc CancelJob(CancelJobRequest) returns (CancelJobResponse);
+  rpc FetchJobLogZip(FetchJobLogZipRequest) returns (FetchJobLogZipResponse);
+  rpc RunRkhunterPropupd(RunRkhunterPropupdRequest) returns (RunRkhunterPropupdResponse);
+  rpc CheckAptUpgradeSinceBaseline(CheckAptUpgradeRequest) returns (CheckAptUpgradeResponse);
+  rpc AcceptAideBaseline(AcceptAideBaselineRequest) returns (AcceptAideBaselineResponse);
+  rpc UpdateClamAVSignatures(UpdateClamAVSignaturesRequest) returns (UpdateClamAVSignaturesResponse);
+  rpc GetActiveJobs(GetActiveJobsRequest) returns (GetActiveJobsResponse);
+}
+
+message GetActiveJobsRequest {}
+
+message ActiveJobInfo {
+  string job_id = 1;
+  string module = 2;
+  string status = 3; // "queued" | "running"
+  int64 elapsed_seconds = 4;
+  repeated string log_peek = 5; // last 5 log lines
+}
+
+message GetActiveJobsResponse {
+  repeated ActiveJobInfo jobs = 1;
+}
+
+message AcceptAideBaselineRequest {}
+
+message AcceptAideBaselineResponse {
+  bool success = 1;
+  string output = 2;
+}
+
+message UpdateClamAVSignaturesRequest {}
+
+message UpdateClamAVSignaturesResponse {
+  bool success = 1;
+  string output = 2;
+}
+
+message StartScanRequest {
+  string module = 1; // "yara" | "rkhunter" | "clamav" | "lynis" | "aide"
+  string config_json = 2;
+  string resource_priority = 3; // "high" | "normal" | "medium" | "low" | "ultra_low"
+  bool force = 4;
+}
+
+message StartScanResponse {
+  string job_id = 1;
+}
+
+message ScanFinding {
+  string rule_id = 1;
+  string severity = 2; // "info" | "low" | "medium" | "high" | "critical"
+  string title = 3;
+  string target = 4;
+  string detail = 5;
+}
+
+message GetJobStatusRequest {
+  string job_id = 1;
+}
+
+message GetJobStatusResponse {
+  string job_id = 1;
+  string module = 2;
+  string status = 3; // "queued" | "running" | "done" | "cancelled" | "failed"
+  google.protobuf.Timestamp started_at = 4;
+  google.protobuf.Timestamp finished_at = 5;
+  string error_message = 6;
+  string log_archive_path = 7;
+  uint64 log_size_bytes = 8;
+  string log_sha256 = 9;
+  repeated ScanFinding findings = 10;
+}
+
+message StreamJobLogsRequest {
+  string job_id = 1;
+}
+
+message JobLogLine {
+  string line = 1;
+  bool done = 2;
+}
+
+message CancelJobRequest {
+  string job_id = 1;
+}
+
+message CancelJobResponse {
+  bool cancelled = 1;
+}
+
+message FetchJobLogZipRequest {
+  string archive_path = 1;
+}
+
+message FetchJobLogZipResponse {
+  bytes zip_bytes = 1;
+  string filename = 2;
+}
+
+message RunRkhunterPropupdRequest {}
+
+message RunRkhunterPropupdResponse {
+  bool success = 1;
+  string output = 2;
+}
+
+message CheckAptUpgradeRequest {}
+
+message CheckAptUpgradeResponse {
+  bool baseline_stale = 1;
+  string reason = 2;
+  bool propupd_running = 3;
+  string last_propupd_error = 4;
+  bool aide_baseline_stale = 5;
+  string aide_baseline_reason = 6;
+}

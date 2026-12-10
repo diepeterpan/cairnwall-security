@@ -1,0 +1,27 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service TelemetryService {
+  rpc GetAuthTimeline(GetAuthTimelineRequest) returns (GetAuthTimelineResponse);
+}
+
+message GetAuthTimelineRequest {
+  uint32 limit = 1; // default 50, max 200
+}
+
+message AuthEvent {
+  google.protobuf.Timestamp timestamp = 1;
+  string source = 2;     // "sshd" | "sudo" | "su"
+  string event_type = 3; // "ssh_accepted" | "ssh_failed" | "sudo_command" | "sudo_failed"
+  string username = 4;
+  string source_ip = 5;
+  string summary = 6;
+}
+
+message GetAuthTimelineResponse {
+  repeated AuthEvent events = 1;
+  string log_source = 2; // "journald" | "auth.log"
+}

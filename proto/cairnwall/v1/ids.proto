@@ -1,0 +1,118 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+service IDSService {
+  rpc GetFail2banStatus(GetFail2banStatusRequest) returns (GetFail2banStatusResponse);
+  rpc ApplyFail2banConfig(ApplyFail2banConfigRequest) returns (ApplyFail2banConfigResponse);
+  rpc ControlService(ControlServiceRequest) returns (ControlServiceResponse);
+  rpc ListBans(ListBansRequest) returns (ListBansResponse);
+  rpc BanIP(BanIPRequest) returns (BanIPResponse);
+  rpc UnbanIP(UnbanIPRequest) returns (UnbanIPResponse);
+  rpc GetCrowdSecStatus(GetCrowdSecStatusRequest) returns (GetCrowdSecStatusResponse);
+  rpc CrowdSecBanIP(CrowdSecBanIPRequest) returns (BanIPResponse);
+  rpc CrowdSecUnbanIP(CrowdSecUnbanIPRequest) returns (UnbanIPResponse);
+}
+
+message GetCrowdSecStatusRequest {}
+
+message CrowdSecDecision {
+  int64 id = 1;
+  string value = 2;
+  string type = 3;
+  string scenario = 4;
+  string duration = 5;
+}
+
+message GetCrowdSecStatusResponse {
+  bool installed = 1;
+  bool service_active = 2;
+  bool bouncer_active = 3;
+  repeated CrowdSecDecision decisions = 4;
+  repeated string recent_logs = 5;
+  string lapi_listen_uri = 6;
+  string port_reassigned_note = 7;
+  repeated string bouncer_logs = 8;
+  string bouncer_error = 9;
+}
+
+message CrowdSecBanIPRequest {
+  string ip = 1;
+  string duration = 2;
+  string reason = 3;
+}
+
+message CrowdSecUnbanIPRequest {
+  string ip = 1;
+}
+
+message GetFail2banStatusRequest {}
+
+message JailInfo {
+  string name = 1;
+  bool enabled = 2;
+  uint32 currently_banned = 3;
+  uint32 total_banned = 4;
+  repeated string banned_ips = 5;
+}
+
+message GetFail2banStatusResponse {
+  bool installed = 1;
+  bool service_active = 2;
+  bool configured_by_cairnwall = 3;
+  string config_json = 4;
+  repeated JailInfo jails = 5;
+  repeated string recent_logs = 6;
+}
+
+message ApplyFail2banConfigRequest {
+  string config_json = 1;
+  string admin_ip = 2;
+}
+
+message ApplyFail2banConfigResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message ControlServiceRequest {
+  string service_name = 1; // "fail2ban"
+  string action = 2;       // "start" | "stop" | "restart"
+}
+
+message ControlServiceResponse {
+  bool success = 1;
+  bool active = 2;
+  string message = 3;
+}
+
+message ListBansRequest {}
+
+message BanEntry {
+  string jail = 1;
+  string ip = 2;
+}
+
+message ListBansResponse {
+  repeated BanEntry bans = 1;
+}
+
+message BanIPRequest {
+  string jail = 1;
+  string ip = 2;
+}
+
+message BanIPResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message UnbanIPRequest {
+  string jail = 1;
+  string ip = 2;
+}
+
+message UnbanIPResponse {
+  bool success = 1;
+  string message = 2;
+}

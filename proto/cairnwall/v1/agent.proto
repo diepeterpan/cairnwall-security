@@ -1,0 +1,134 @@
+syntax = "proto3";
+
+package cairnwall.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service AgentService {
+  rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+  rpc GetHostInventory(GetHostInventoryRequest) returns (GetHostInventoryResponse);
+  rpc UpgradeAgent(UpgradeAgentRequest) returns (stream UpgradeAgentProgress);
+  rpc GetHostMaintenanceStatus(GetHostMaintenanceStatusRequest) returns (GetHostMaintenanceStatusResponse);
+  rpc UpdateCrowdSecHub(UpdateCrowdSecHubRequest) returns (MaintenanceActionResponse);
+  rpc ApplyOSUpdates(ApplyOSUpdatesRequest) returns (MaintenanceActionResponse);
+  rpc RebootHost(RebootHostRequest) returns (MaintenanceActionResponse);
+  rpc RotateNodeCert(RotateNodeCertRequest) returns (MaintenanceActionResponse);
+  rpc UpdateTrivyDB(UpdateTrivyDBRequest) returns (MaintenanceActionResponse);
+  rpc GetContainerSecurity(GetContainerSecurityRequest) returns (GetContainerSecurityResponse);
+}
+
+message HandshakeRequest {
+  string server_version = 1;
+  string protocol_version = 2;
+}
+
+message HandshakeResponse {
+  string agent_version = 1;
+  string protocol_version = 2;
+  string hostname = 3;
+  string os_id = 4;
+  string arch = 5;
+  bool upgrade_recommended = 6;
+  google.protobuf.Timestamp started_at = 7;
+}
+
+message GetHostInventoryRequest {}
+
+message GetHostInventoryResponse {
+  string hostname = 1;
+  string os_name = 2;
+  string os_version = 3;
+  string kernel_version = 4;
+  string arch = 5;
+  uint32 cpu_cores = 6;
+  uint64 total_ram_bytes = 7;
+  uint64 available_ram_bytes = 8;
+  uint64 root_disk_total_bytes = 9;
+  uint64 root_disk_free_bytes = 10;
+  uint64 uptime_seconds = 11;
+  string agent_version = 12;
+  string ram_profile = 13; // "light_2gb" | "standard_4gb" | "high_8gb_plus"
+}
+
+message UpgradeAgentRequest {
+  string target_version = 1;
+  string expected_sha256 = 2;
+  bytes binary_payload = 3;
+}
+
+message UpgradeAgentProgress {
+  string stage = 1; // "verifying" | "swapping" | "restarting" | "done" | "rolled_back" | "failed"
+  string message = 2;
+  bool done = 3;
+  bool success = 4;
+}
+
+message GetHostMaintenanceStatusRequest {}
+
+message GetHostMaintenanceStatusResponse {
+  bool reboot_required = 1;
+  repeated string reboot_pkgs = 2;
+  uint32 os_updates_count = 3;
+  repeated string os_update_pkgs = 4;
+  uint32 crowdsec_hub_outdated_count = 5;
+  repeated string crowdsec_hub_outdated = 6;
+  bool clamav_db_outdated = 7;
+  string clamav_db_age = 8;
+  bool trivy_db_outdated = 9;
+  string trivy_db_age = 10;
+}
+
+message UpdateCrowdSecHubRequest {}
+
+message ApplyOSUpdatesRequest {}
+
+message RebootHostRequest {}
+
+message RotateNodeCertRequest {
+  bytes ca_cert_pem = 1;
+  bytes node_cert_pem = 2;
+  bytes node_key_pem = 3;
+}
+
+message MaintenanceActionResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message UpdateTrivyDBRequest {}
+
+message GetContainerSecurityRequest {
+  bool check_registry = 1;
+}
+
+message ContainerPostureItem {
+  string id = 1;
+  string name = 2;
+  string image = 3;
+  string image_id = 4;
+  string created_at = 5;
+  bool custom_image = 6;
+  bool privileged = 7;
+  bool docker_sock_mount = 8;
+  bool host_network = 9;
+  bool host_pid = 10;
+  bool root_user = 11;
+  repeated string dangerous_caps = 12;
+  string risk_level = 13; // "high" | "medium" | "low" | "ok"
+  string last_trivy_scan_at = 14;
+  bool in_next_batch = 15;
+  bool image_changed = 16;
+  bool restart_pending = 17;
+  bool remote_update_available = 18;
+  string remote_update_checked_at = 19;
+  bool scan_skipped_unchanged = 20;
+}
+
+message GetContainerSecurityResponse {
+  bool docker_installed = 1;
+  bool trivy_installed = 2;
+  string trivy_db_updated_at = 3;
+  bool trivy_db_outdated = 4;
+  string trivy_db_age = 5;
+  repeated ContainerPostureItem containers = 6;
+}
