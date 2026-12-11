@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Box, ChevronDown, ChevronRight, Globe, Play, RefreshCw, ShieldAlert, ShieldCheck, AlertTriangle, Loader2, Save } from 'lucide-react';
@@ -190,6 +190,9 @@ export function Containers() {
     }
   };
 
+  const registryFallbackTimerRef = useRef<number | null>(null);
+  const wasCheckingRegistryRef = useRef(false);
+
   const handleCheckRegistry = async () => {
     setCheckingRegistry(true);
     try {
@@ -197,7 +200,16 @@ export function Containers() {
         method: 'POST',
       });
       toast.push('info', res.message || 'Container registry update check started.');
-      qc.invalidateQueries({ queryKey: ['active-jobs'] });
+      void qc.invalidateQueries({ queryKey: ['active-jobs'] });
+      if (registryFallbackTimerRef.current !== null) {
+        window.clearTimeout(registryFallbackTimerRef.current);
+      }
+      const nodeAtTrigger = activeNodeId;
+      registryFallbackTimerRef.current = window.setTimeout(() => {
+        registryFallbackTimerRef.current = null;
+        void qc.invalidateQueries({ queryKey: ['containers', nodeAtTrigger] });
+        void qc.invalidateQueries({ queryKey: ['findings', nodeAtTrigger] });
+      }, 2500);
     } catch (err) {
       toast.push('error', (err as Error).message);
     } finally {
@@ -236,6 +248,26 @@ export function Containers() {
   const queuedCount = containers.filter((c) => c.in_next_batch).length;
   const updatingTrivyDB = updatingDB || isRunning('trivy_update_db');
   const checkingContainerRegistry = checkingRegistry || isRunning('containers_check_updates');
+
+  useEffect(() => {
+    if (checkingContainerRegistry) {
+      wasCheckingRegistryRef.current = true;
+      return;
+    }
+    if (wasCheckingRegistryRef.current) {
+      wasCheckingRegistryRef.current = false;
+      void qc.invalidateQueries({ queryKey: ['containers', activeNodeId] });
+      void qc.invalidateQueries({ queryKey: ['findings', activeNodeId] });
+    }
+  }, [checkingContainerRegistry, activeNodeId, qc]);
+
+  useEffect(() => {
+    return () => {
+      if (registryFallbackTimerRef.current !== null) {
+        window.clearTimeout(registryFallbackTimerRef.current);
+      }
+    };
+  }, []);
 
   return (
     <div className="space-y-6">

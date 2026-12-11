@@ -1,6 +1,6 @@
 package version
 
 // Version is set at build time via -ldflags, defaulting to the current release.
-var Version = "0.3.90"
+var Version = "0.3.91"
 
 const ProtocolVersion = "2"
