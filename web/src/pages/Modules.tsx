@@ -60,7 +60,7 @@ export function Modules() {
   const [installError, setInstallError] = useState('');
 
   const { data, isLoading } = useQuery({
-    queryKey: ['tools'],
+    queryKey: ['tools', activeNodeId],
     queryFn: () =>
       apiFetch<{
         tools: ToolStatus[];
@@ -72,12 +72,12 @@ export function Modules() {
   });
   const upgradingAgent = Boolean(upgradingNodeIds[activeNodeId]);
   const { data: runsData } = useQuery({
-    queryKey: ['scan-runs'],
+    queryKey: ['scan-runs', activeNodeId],
     queryFn: () =>
       apiFetch<{ jobs: Array<{ module: string; cron_expr: string; enabled: number }> }>('/api/v1/scans/runs'),
   });
   const { data: scanConfigs } = useQuery({
-    queryKey: ['scan-configs'],
+    queryKey: ['scan-configs', activeNodeId],
     queryFn: () =>
       apiFetch<{
         rkhunter?: { last_baseline_at?: string };

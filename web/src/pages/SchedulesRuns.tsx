@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, CalendarClock, ChevronDown, ChevronRight, Download, Play, RotateCcw, Square, Terminal } from 'lucide-react';
 import { apiFetch, nodeFetchHeaders } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useNodes } from '../context/NodeContext';
 import { useToast } from '../context/ToastContext';
 import { usePendingScan } from '../context/PendingScanContext';
 import { ActiveScanBanner, useActiveJobs } from '../components/ActiveScanBanner';
@@ -51,6 +52,7 @@ const statusTone: Record<string, SemanticTone> = {
 
 export function SchedulesRuns() {
   const { user } = useAuth();
+  const { activeNodeId } = useNodes();
   const toast = useToast();
   const { pending, requestStart } = usePendingScan();
   const qc = useQueryClient();
@@ -83,7 +85,7 @@ export function SchedulesRuns() {
   };
 
   const { data } = useQuery({
-    queryKey: ['scan-runs'],
+    queryKey: ['scan-runs', activeNodeId],
     queryFn: () => apiFetch<{ runs: JobRun[]; jobs: JobSchedule[] }>('/api/v1/scans/runs'),
     refetchInterval: 5000,
   });

@@ -38,7 +38,7 @@ interface LynisWarningFinding {
 
 export function Hardening() {
   const { user } = useAuth();
-  const { beginBlockingOperation, endBlockingOperation } = useNodes();
+  const { activeNodeId, beginBlockingOperation, endBlockingOperation } = useNodes();
   const toast = useToast();
   const qc = useQueryClient();
   const isAdmin = user?.role === 'admin';
@@ -48,7 +48,7 @@ export function Hardening() {
   const [busyFix, setBusyFix] = useState<string | null>(null);
 
   const { data, isLoading } = useQuery({
-    queryKey: ['hardening'],
+    queryKey: ['hardening', activeNodeId],
     queryFn: () =>
       apiFetch<{
         lynis_score: number;
@@ -60,14 +60,14 @@ export function Hardening() {
   });
 
   const { data: openFindingsData } = useQuery({
-    queryKey: ['findings', 'active', 'lynis-hardening'],
+    queryKey: ['findings', activeNodeId, 'active', 'lynis-hardening'],
     queryFn: () => apiFetch<{ findings: LynisWarningFinding[] }>('/api/v1/findings?status=active'),
     refetchInterval: 10_000,
   });
   const [upgradingOS, setUpgradingOS] = useState(false);
 
   const { data: acceptedFindingsData } = useQuery({
-    queryKey: ['findings', 'allowlisted', 'lynis-hardening'],
+    queryKey: ['findings', activeNodeId, 'allowlisted', 'lynis-hardening'],
     queryFn: () => apiFetch<{ findings: LynisWarningFinding[] }>('/api/v1/findings?status=allowlisted'),
     refetchInterval: 10_000,
   });

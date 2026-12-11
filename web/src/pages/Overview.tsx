@@ -58,7 +58,7 @@ export function Overview() {
   const agentBusy = upgradingAgent || restartingAfterUpgrade;
 
   const { data: inv, isLoading: invLoading, error: invError } = useQuery({
-    queryKey: ['inventory'],
+    queryKey: ['inventory', activeNodeId],
     queryFn: () => apiFetch<HostInventory>('/api/v1/agent/inventory'),
     refetchInterval: agentBusy ? 1500 : 30_000,
     retry: 1,
@@ -77,7 +77,7 @@ export function Overview() {
   }, [restartingNodeId, activeNodeId, inv, invError, setup?.version, qc]);
 
   const { data: tools } = useQuery({
-    queryKey: ['tools'],
+    queryKey: ['tools', activeNodeId],
     queryFn: () => apiFetch<{ tools: ToolStatus[] }>('/api/v1/agent/tools'),
     refetchInterval: 15_000,
     retry: 1,
@@ -85,14 +85,14 @@ export function Overview() {
 
   const crowdsecInstalled = Boolean(tools?.tools?.some((t) => t.id === 'crowdsec' && t.installed));
   const { data: crowdsecStatus } = useQuery({
-    queryKey: ['crowdsec'],
+    queryKey: ['crowdsec', activeNodeId],
     queryFn: () => apiFetch<{ installed: boolean; service_active: boolean; bouncer_active: boolean }>('/api/v1/ids/crowdsec'),
     enabled: crowdsecInstalled,
     refetchInterval: 15_000,
   });
 
   const { data: timeline } = useQuery({
-    queryKey: ['auth-timeline'],
+    queryKey: ['auth-timeline', activeNodeId],
     queryFn: () => apiFetch<{ events: AuthEvent[]; log_source: string }>('/api/v1/agent/auth-timeline?limit=30'),
     refetchInterval: 15_000,
   });
@@ -100,24 +100,24 @@ export function Overview() {
   const { latestByModule, latestSuccessByModule, jobsByModule } = useLastRunsMap();
 
   const { data: findingsData } = useQuery({
-    queryKey: ['findings', 'active'],
+    queryKey: ['findings', activeNodeId, 'active'],
     queryFn: () => apiFetch<{ findings: Array<{ id: string; module: string; severity: string; target?: string; detail?: string }> }>('/api/v1/findings?status=active'),
     refetchInterval: 30_000,
   });
 
   const { data: fwCfg } = useQuery({
-    queryKey: ['firewall-config'],
+    queryKey: ['firewall-config', activeNodeId],
     queryFn: () => apiFetch<{ ufw_active: boolean; ownership_mode: string }>('/api/v1/firewall/config'),
   });
 
   const { data: portsAudit } = useQuery({
-    queryKey: ['ports-audit'],
+    queryKey: ['ports-audit', activeNodeId],
     queryFn: () =>
       apiFetch<{ unaccepted_bypass_count?: number; accepted_bypass_count?: number }>('/api/v1/ports/audit'),
   });
 
   const { data: hardeningData } = useQuery({
-    queryKey: ['hardening'],
+    queryKey: ['hardening', activeNodeId],
     queryFn: () =>
       apiFetch<{
         lynis_score: number;
@@ -126,7 +126,7 @@ export function Overview() {
   });
 
   const { data: scanConfigs } = useQuery({
-    queryKey: ['scan-configs'],
+    queryKey: ['scan-configs', activeNodeId],
     queryFn: () =>
       apiFetch<{
         rkhunter?: { last_baseline_at?: string; baseline_stale?: boolean; baseline_reason?: string };

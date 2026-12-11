@@ -1,9 +1,10 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { ChevronDown, ChevronRight, Layers, List, Loader2 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useNodes } from '../context/NodeContext';
 import { useToast } from '../context/ToastContext';
 import { InlineConfirmButton } from '../components/InlineConfirmButton';
 
@@ -73,6 +74,7 @@ function classifyFindingGroup(f: Finding): { moduleLabel: string; subModuleLabel
 
 export function Findings() {
   const { user } = useAuth();
+  const { activeNodeId } = useNodes();
   const toast = useToast();
   const qc = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -96,8 +98,19 @@ export function Findings() {
   const [allowlistExpiryDays, setAllowlistExpiryDays] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
 
+  useEffect(() => {
+    setSelectedIds(new Set());
+    setAllowlistingId(null);
+    setAllowlistReason('');
+    setAllowlistExpiryDays(0);
+    setBulkAllowlisting(false);
+    setBulkReason('');
+    setBulkExpiryDays(0);
+    setCollapsed({});
+  }, [activeNodeId]);
+
   const { data, isLoading } = useQuery({
-    queryKey: ['findings', statusFilter],
+    queryKey: ['findings', activeNodeId, statusFilter],
     queryFn: () => apiFetch<{ findings: Finding[] }>(`/api/v1/findings?status=${encodeURIComponent(statusFilter)}`),
   });
 

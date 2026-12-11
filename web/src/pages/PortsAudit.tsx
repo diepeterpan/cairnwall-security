@@ -40,14 +40,14 @@ interface FirewallRule {
 
 export function PortsAudit() {
   const { user } = useAuth();
-  const { beginBlockingOperation, endBlockingOperation } = useNodes();
+  const { activeNodeId, beginBlockingOperation, endBlockingOperation } = useNodes();
   const toast = useToast();
   const qc = useQueryClient();
   const [fwBusy, setFwBusy] = useState(false);
   const isAdmin = user?.role === 'admin';
 
   const { data, isLoading, refetch } = useQuery({
-    queryKey: ['ports-audit'],
+    queryKey: ['ports-audit', activeNodeId],
     queryFn: () =>
       apiFetch<{
         ufw_installed: boolean;
@@ -58,7 +58,7 @@ export function PortsAudit() {
   });
 
   const { data: fwCfg } = useQuery({
-    queryKey: ['firewall-config'],
+    queryKey: ['firewall-config', activeNodeId],
     queryFn: () =>
       apiFetch<{
         ownership_mode: 'readonly' | 'managed' | 'disabled';

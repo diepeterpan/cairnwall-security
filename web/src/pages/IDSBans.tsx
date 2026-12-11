@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Play, Square, RotateCw, Ban, ShieldCheck, Loader2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
+import { useNodes } from '../context/NodeContext';
 import { useToast } from '../context/ToastContext';
 import { StatusBadge } from '../components/StatusUI';
 import { ModuleNotInstalledNotice, useToolsMap } from '../components/ModuleNotInstalled';
@@ -66,6 +67,7 @@ const presetLabels: Record<string, { title: string; desc: string }> = {
 
 export function IDSBans() {
   const { user } = useAuth();
+  const { activeNodeId } = useNodes();
   const toast = useToast();
   const qc = useQueryClient();
   const { isInstalled } = useToolsMap();
@@ -77,18 +79,18 @@ export function IDSBans() {
   const canOperate = user?.role === 'admin' || user?.role === 'operator';
 
   const { data, isLoading } = useQuery({
-    queryKey: ['fail2ban'],
+    queryKey: ['fail2ban', activeNodeId],
     queryFn: () => apiFetch<Fail2banResponse>('/api/v1/ids/fail2ban'),
     refetchInterval: 15_000,
   });
 
   const { data: csData, isLoading: csLoading } = useQuery({
-    queryKey: ['crowdsec'],
+    queryKey: ['crowdsec', activeNodeId],
     queryFn: () => apiFetch<CrowdSecResponse>('/api/v1/ids/crowdsec'),
     refetchInterval: 15_000,
   });
   const { data: activeFindingsData } = useQuery({
-    queryKey: ['findings', 'active'],
+    queryKey: ['findings', activeNodeId, 'active'],
     queryFn: () => apiFetch<{ findings: Array<{ id: string; module: string; target?: string; detail?: string }> }>('/api/v1/findings?status=active'),
     refetchInterval: 30_000,
   });

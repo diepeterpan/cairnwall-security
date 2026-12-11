@@ -75,9 +75,10 @@ export function NodeProvider({ children }: { children: React.ReactNode }) {
     setSwitchingNode(true);
     setActiveId(id);
     setActiveNodeIdStorage(id);
-    qc.removeQueries({
-      predicate: (q) => q.queryKey[0] !== 'nodes' && q.queryKey[0] !== 'auth' && q.queryKey[0] !== 'setup-status',
-    });
+    const pred = (q: { queryKey: readonly unknown[] }) =>
+      q.queryKey[0] !== 'nodes' && q.queryKey[0] !== 'auth' && q.queryKey[0] !== 'setup-status';
+    void qc.invalidateQueries({ predicate: pred });
+    void qc.refetchQueries({ predicate: pred, type: 'active' });
   };
 
   const setNodeUpgrading = (nodeId: string, active: boolean) => {
