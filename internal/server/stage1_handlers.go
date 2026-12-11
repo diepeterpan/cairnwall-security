@@ -68,7 +68,7 @@ func (a *App) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	if statusFilter == "active" {
 		queryStatus = ""
 	}
-	rows, err := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, queryStatus, 200)
+	rows, err := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, queryStatus, 1000)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
@@ -1013,7 +1013,7 @@ func (a *App) handlePortAudit(w http.ResponseWriter, r *http.Request) {
 	auditTS := now.Format(time.RFC3339Nano)
 	nodeID := nodeIDFromRequest(r)
 	allowlistedTargets := map[string]string{}
-	if alRows, alErr := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, "allowlisted", 200); alErr == nil {
+	if alRows, alErr := a.store.Queries.ListFindingsByNode(r.Context(), nodeID, "allowlisted", 1000); alErr == nil {
 		for _, f := range alRows {
 			if f.Module == "port_audit" {
 				allowlistedTargets[strings.ToLower(f.Target)] = f.AllowlistReason
@@ -1024,6 +1024,7 @@ func (a *App) handlePortAudit(w http.ResponseWriter, r *http.Request) {
 	unacceptedBypass := 0
 	acceptedBypass := 0
 	seenBypass := map[string]bool{}
+	seenExposed := map[string]bool{}
 	for _, p := range resp.GetPorts() {
 		target := p.GetContainerName()
 		if target == "" {
@@ -1057,6 +1058,9 @@ func (a *App) handlePortAudit(w http.ResponseWriter, r *http.Request) {
 		} else if reason, ok := allowlistedTargets[strings.ToLower(bypassTarget)]; ok && dto.UfwBypassRisk {
 			dto.RiskAccepted = true
 			dto.ExceptionReason = reason
+		} else if reason, ok := allowlistedTargets[key]; ok && !dto.UfwBypassRisk {
+			dto.RiskAccepted = true
+			dto.ExceptionReason = reason
 		}
 		if dto.UfwBypassRisk && !seenBypass[key] {
 			seenBypass[key] = true
@@ -1064,6 +1068,8 @@ func (a *App) handlePortAudit(w http.ResponseWriter, r *http.Request) {
 				acceptedBypass++
 			} else {
 				unacceptedBypass++
+			}
+			if !dto.RiskAccepted || allowlistedTargets[strings.ToLower(bypassTarget)] != "" {
 				fp := scheduler.Fingerprint("port_audit", "docker_ufw_bypass", bypassTarget)
 				_ = a.store.Queries.UpsertFindingForNode(r.Context(), nodeID, db.UpsertFindingParams{
 					ID:              uuid.NewString(),
@@ -1072,6 +1078,23 @@ func (a *App) handlePortAudit(w http.ResponseWriter, r *http.Request) {
 					Severity:        "high",
 					Title:           "Docker Container Bypasses Host Firewall",
 					Target:          bypassTarget,
+					Detail:          p.GetSummary(),
+					RemediationJson: "[]",
+					FirstSeen:       auditTS,
+					LastSeen:        auditTS,
+				})
+			}
+		} else if !dto.UfwBypassRisk && p.GetRiskLevel() != "low" && p.GetRiskLevel() != "" && !seenExposed[key] {
+			seenExposed[key] = true
+			if !dto.RiskAccepted || allowlistedTargets[key] != "" {
+				fp := scheduler.Fingerprint("port_audit", "port_exposed", key)
+				_ = a.store.Queries.UpsertFindingForNode(r.Context(), nodeID, db.UpsertFindingParams{
+					ID:              uuid.NewString(),
+					Fingerprint:     fp,
+					Module:          "port_audit",
+					Severity:        p.GetRiskLevel(),
+					Title:           fmt.Sprintf("Exposed Port %s %d (%s)", strings.ToUpper(p.GetProtocol()), p.GetPort(), target),
+					Target:          key,
 					Detail:          p.GetSummary(),
 					RemediationJson: "[]",
 					FirstSeen:       auditTS,
