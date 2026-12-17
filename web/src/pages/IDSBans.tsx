@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Play, Square, RotateCw, Ban, ShieldCheck, Loader2 } from 'lucide-react';
+import { Play, Square, RotateCw, Ban, ShieldCheck, Loader2, KeyRound, Copy, Check, Trash2 } from 'lucide-react';
 import { apiFetch } from '../lib/api';
 import { useAuth } from '../context/AuthContext';
 import { useNodes } from '../context/NodeContext';
@@ -47,11 +47,21 @@ interface CrowdSecDecision {
   duration: string;
 }
 
+interface CrowdSecBouncer {
+  name: string;
+  ip_address: string;
+  valid: boolean;
+  type: string;
+  last_pull: string;
+  version: string;
+}
+
 interface CrowdSecResponse {
   installed: boolean;
   service_active: boolean;
   bouncer_active: boolean;
   decisions?: CrowdSecDecision[];
+  bouncers?: CrowdSecBouncer[];
   recent_logs?: string[];
   lapi_listen_uri?: string;
   port_reassigned_note?: string;
@@ -107,8 +117,25 @@ export function IDSBans() {
   const [csReason, setCsReason] = useState('');
   const [csBanning, setCsBanning] = useState(false);
   const [bouncerBusy, setBouncerBusy] = useState(false);
+  const [lapiBind, setLapiBind] = useState('127.0.0.1');
+  const [lapiPort, setLapiPort] = useState('8080');
+  const [savingLapi, setSavingLapi] = useState(false);
+  const [newBouncerName, setNewBouncerName] = useState('');
+  const [addingBouncer, setAddingBouncer] = useState(false);
+  const [createdBouncer, setCreatedBouncer] = useState<{ name: string; apiKey: string } | null>(null);
+  const [copiedKey, setCopiedKey] = useState(false);
   const [msg, setMsg] = useState('');
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    const uri = csData?.lapi_listen_uri;
+    if (!uri) return;
+    const idx = uri.lastIndexOf(':');
+    if (idx > 0) {
+      setLapiBind(uri.slice(0, idx).replace(/^\[|\]$/g, ''));
+      setLapiPort(uri.slice(idx + 1));
+    }
+  }, [csData?.lapi_listen_uri]);
 
   const requestedTab = searchParams.get('tab');
   const activeTab: 'fail2ban' | 'crowdsec' =
@@ -188,6 +215,99 @@ export function IDSBans() {
       setMsg(`Unbanned ${ip} from CrowdSec.`);
       await qc.invalidateQueries({ queryKey: ['crowdsec'] });
     } catch (e) { setErr((e as Error).message); }
+  };
+
+  const handleSaveLapi = async () => {
+    const portNum = Number(lapiPort);
+    if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+      setErr('LAPI port must be between 1 and 65535.');
+      return;
+    }
+    setMsg(''); setErr('');
+    setSavingLapi(true);
+    try {
+      const res = await toast.runAction(
+        'Updating CrowdSec LAPI listener...',
+        'CrowdSec LAPI updated.',
+        () =>
+          apiFetch<{ success: boolean; listen_uri: string; message: string }>('/api/v1/ids/crowdsec/lapi', {
+            method: 'POST',
+            body: JSON.stringify({ bind_address: lapiBind.trim() || '127.0.0.1', port: portNum }),
+          }),
+      );
+      if (!res.success) {
+        setErr(res.message);
+        toast.push('error', res.message);
+      } else {
+        setMsg(res.message);
+      }
+      await qc.invalidateQueries({ queryKey: ['crowdsec'] });
+    } catch (e) {
+      const m = (e as Error).message;
+      setErr(m);
+      toast.push('error', m);
+    } finally {
+      setSavingLapi(false);
+    }
+  };
+
+  const handleAddBouncer = async () => {
+    const name = newBouncerName.trim();
+    if (!name) return;
+    setMsg(''); setErr('');
+    setAddingBouncer(true);
+    try {
+      const res = await apiFetch<{ success: boolean; name: string; api_key: string; message: string }>(
+        '/api/v1/ids/crowdsec/bouncers',
+        {
+          method: 'POST',
+          body: JSON.stringify({ name }),
+        },
+      );
+      if (!res.success) {
+        setErr(res.message);
+        toast.push('error', res.message);
+      } else {
+        setCreatedBouncer({ name: res.name || name, apiKey: res.api_key });
+        setNewBouncerName('');
+        setCopiedKey(false);
+        toast.push('success', `Bouncer "${name}" created. Copy the API key now.`);
+      }
+      await qc.invalidateQueries({ queryKey: ['crowdsec'] });
+    } catch (e) {
+      const m = (e as Error).message;
+      setErr(m);
+      toast.push('error', m);
+    } finally {
+      setAddingBouncer(false);
+    }
+  };
+
+  const handleDeleteBouncer = async (name: string) => {
+    setMsg(''); setErr('');
+    try {
+      const res = await toast.runAction(
+        `Revoking bouncer ${name}...`,
+        `Revoked bouncer ${name}.`,
+        () =>
+          apiFetch<{ success: boolean; message: string }>(
+            `/api/v1/ids/crowdsec/bouncers/${encodeURIComponent(name)}`,
+            { method: 'DELETE' },
+          ),
+      );
+      if (!res.success) {
+        setErr(res.message);
+        toast.push('error', res.message);
+      } else {
+        setMsg(res.message);
+        if (createdBouncer?.name === name) setCreatedBouncer(null);
+      }
+      await qc.invalidateQueries({ queryKey: ['crowdsec'] });
+    } catch (e) {
+      const m = (e as Error).message;
+      setErr(m);
+      toast.push('error', m);
+    }
   };
 
   if (activeTab === 'crowdsec') {
@@ -412,6 +532,191 @@ export function IDSBans() {
                       )}
                     </div>
                   ))}
+                </div>
+              )}
+            </div>
+
+            {/* LAPI Network Listener */}
+            <div className="p-5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-semibold text-sm">LAPI Network Listener</h2>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Bind CrowdSec Local API to <code className="font-mono">0.0.0.0</code> or a LAN IP to serve external bouncers (e.g., OpenWrt).
+                  </p>
+                </div>
+                {csData.lapi_listen_uri && (
+                  <span className="text-xs font-mono px-2 py-0.5 rounded bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300">
+                    Current: {csData.lapi_listen_uri}
+                  </span>
+                )}
+              </div>
+              {isAdmin && (
+                <div className="flex flex-wrap items-end gap-2">
+                  <div>
+                    <label className="block text-[11px] text-stone-500 mb-1">Bind Address</label>
+                    <select
+                      value={lapiBind === '127.0.0.1' || lapiBind === '0.0.0.0' ? lapiBind : '__custom'}
+                      onChange={(e) => {
+                        if (e.target.value !== '__custom') setLapiBind(e.target.value);
+                      }}
+                      className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs"
+                    >
+                      <option value="127.0.0.1">127.0.0.1 (Local Only)</option>
+                      <option value="0.0.0.0">0.0.0.0 (All Interfaces / LAN)</option>
+                      {lapiBind !== '127.0.0.1' && lapiBind !== '0.0.0.0' && (
+                        <option value="__custom">Custom ({lapiBind})</option>
+                      )}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-stone-500 mb-1">IP / Interface</label>
+                    <input
+                      value={lapiBind}
+                      onChange={(e) => setLapiBind(e.target.value)}
+                      placeholder="127.0.0.1 or 0.0.0.0"
+                      className="w-40 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs font-mono"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-stone-500 mb-1">Port</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={65535}
+                      value={lapiPort}
+                      onChange={(e) => setLapiPort(e.target.value)}
+                      className="w-24 px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs font-mono"
+                    />
+                  </div>
+                  <button
+                    onClick={() => void handleSaveLapi()}
+                    disabled={savingLapi}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white dark:bg-slate-600 dark:hover:bg-slate-500 text-xs font-medium disabled:opacity-50"
+                  >
+                    {savingLapi && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                    Save &amp; Restart CrowdSec
+                  </button>
+                </div>
+              )}
+              {lapiBind !== '127.0.0.1' && (
+                <p className="text-xs text-amber-700 dark:text-amber-300">
+                  If UFW is enabled on this host, allow TCP port <code className="font-mono">{lapiPort}</code> only from your router&apos;s IP (e.g.{' '}
+                  <code className="font-mono">ufw allow from &lt;openwrt-ip&gt; to any port {lapiPort} proto tcp</code>).
+                </p>
+              )}
+            </div>
+
+            {/* External Bouncers & API Keys */}
+            <div className="p-5 rounded-xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h2 className="font-semibold text-sm flex items-center gap-2">
+                    <KeyRound className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                    External Bouncers &amp; API Keys
+                  </h2>
+                  <p className="text-xs text-stone-500 dark:text-stone-400">
+                    Register external firewall bouncers (such as OpenWrt) and manage their LAPI keys.
+                  </p>
+                </div>
+                {isAdmin && csData.service_active && (
+                  <div className="flex items-center gap-2">
+                    <input
+                      placeholder="Bouncer name (e.g. openwrt-router)"
+                      value={newBouncerName}
+                      onChange={(e) => setNewBouncerName(e.target.value)}
+                      className="px-3 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-950 text-xs"
+                    />
+                    <button
+                      onClick={() => void handleAddBouncer()}
+                      disabled={!newBouncerName.trim() || addingBouncer}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-800 text-white dark:bg-slate-600 dark:hover:bg-slate-500 text-xs font-medium disabled:opacity-50"
+                    >
+                      {addingBouncer ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <KeyRound className="h-3.5 w-3.5" />}
+                      Generate Key
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {createdBouncer && (
+                <div className="p-3.5 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 space-y-2 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-emerald-900 dark:text-emerald-200">
+                      One-time API Key for &ldquo;{createdBouncer.name}&rdquo; (save this now — it cannot be retrieved again):
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard.writeText(createdBouncer.apiKey);
+                        setCopiedKey(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-1 rounded border border-emerald-300 dark:border-emerald-700 bg-white dark:bg-stone-900 text-emerald-800 dark:text-emerald-200"
+                    >
+                      {copiedKey ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+                      {copiedKey ? 'Copied' : 'Copy Key'}
+                    </button>
+                  </div>
+                  <div className="font-mono p-2 rounded bg-white dark:bg-stone-950 border border-emerald-200 dark:border-emerald-900 break-all select-all">
+                    {createdBouncer.apiKey}
+                  </div>
+                  <div className="text-stone-600 dark:text-stone-300">
+                    OpenWrt <code className="font-mono">/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml</code> snippet:
+                    <pre className="mt-1 p-2 rounded bg-stone-900 text-stone-100 font-mono text-[11px] overflow-x-auto">
+{`api_url: http://<this-host-lan-ip>:${lapiPort}/
+api_key: ${createdBouncer.apiKey}`}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              {(csData.bouncers ?? []).length === 0 ? (
+                <p className="text-sm text-stone-500">No CrowdSec bouncers registered.</p>
+              ) : (
+                <div className="divide-y divide-stone-100 dark:divide-stone-800 text-xs">
+                  {(csData.bouncers ?? []).map((b) => {
+                    const isHostBouncer = b.name === 'cairnwall-firewall-bouncer' || b.name.startsWith('FirewallBouncer-');
+                    return (
+                      <div key={b.name} className="py-2.5 flex flex-wrap items-center justify-between gap-3">
+                        <div className="space-y-0.5">
+                          <div className="flex items-center gap-2">
+                            <span className="font-mono font-medium text-stone-900 dark:text-stone-100">{b.name}</span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded text-[10px] font-medium uppercase ${
+                                b.valid
+                                  ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300'
+                                  : 'bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300'
+                              }`}
+                            >
+                              {b.valid ? 'valid' : 'invalid'}
+                            </span>
+                            {isHostBouncer && (
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium uppercase bg-stone-100 text-stone-600 dark:bg-stone-800 dark:text-stone-300">
+                                Host Bouncer
+                              </span>
+                            )}
+                            {b.type && <span className="text-stone-500">{b.type}</span>}
+                            {b.version && <span className="text-stone-400 font-mono">{b.version}</span>}
+                          </div>
+                          <div className="text-stone-500">
+                            IP: <span className="font-mono">{b.ip_address || '—'}</span>
+                            {b.last_pull ? ` · Last pull: ${b.last_pull}` : ''}
+                          </div>
+                        </div>
+                        {isAdmin && !isHostBouncer && (
+                          <InlineConfirmButton
+                            confirmLabel="Confirm Revoke"
+                            tone="danger"
+                            compact
+                            onConfirm={() => handleDeleteBouncer(b.name)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-red-300 dark:border-red-800 text-red-700 dark:text-red-300 hover:bg-red-50 dark:hover:bg-red-950/40"
+                          >
+                            <Trash2 className="h-3 w-3" /> Revoke
+                          </InlineConfirmButton>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>

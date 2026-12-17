@@ -1,7 +1,7 @@
 {
   "name": "cairnwall-web",
   "private": true,
-  "version": "0.3.91",
+  "version": "0.3.94",
   "type": "module",
   "scripts": {
     "dev": "vite",

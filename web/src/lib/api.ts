@@ -4,6 +4,7 @@ export interface UserInfo {
   id: string;
   username: string;
   role: Role;
+  auth_type?: 'local' | 'oidc';
   totp_enabled: boolean;
 }
 

@@ -13,6 +13,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -40,6 +41,7 @@ type Config struct {
 	AgentsDir      string
 	TrustedProxies []*net.IPNet
 	DisableTOTP    bool
+	OIDC           *auth.OIDCService
 }
 
 type App struct {
@@ -58,6 +60,9 @@ type App struct {
 }
 
 func NewApp(cfg Config, st *store.Store, c *crypto.Cipher, webDist fs.FS) *App {
+	if cfg.OIDC == nil {
+		cfg.OIDC = auth.NewOIDCService(auth.OIDCConfig{})
+	}
 	sub, _ := fs.Sub(webDist, "dist")
 	rpc := rpcclient.New(st, c)
 	alerts := notify.NewRouter(st, c)
@@ -125,6 +130,9 @@ func (a *App) Router() http.Handler {
 	mux.HandleFunc("POST /api/v1/setup/admin/verify-totp", a.handleSetupVerifyTOTP)
 	mux.HandleFunc("POST /api/v1/auth/login", a.handleLogin)
 	mux.HandleFunc("POST /api/v1/auth/logout", a.handleLogout)
+	mux.HandleFunc("GET /api/v1/auth/oidc/config", a.handleOIDCConfig)
+	mux.HandleFunc("GET /api/v1/auth/oidc/login", a.handleOIDCLogin)
+	mux.HandleFunc("GET /api/v1/auth/oidc/callback", a.handleOIDCCallback)
 
 	// Authenticated routes
 	mux.Handle("GET /api/v1/auth/me", a.requireAuth(http.HandlerFunc(a.handleMe)))
@@ -391,6 +399,11 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		a.store.RecordAudit(r.Context(), body.Username, ip, "auth.login", body.Username, nil, "fail")
 		writeError(w, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	if u.AuthType == "oidc" {
+		a.store.RecordAudit(r.Context(), u.Username, ip, "auth.login", u.Username, map[string]string{"reason": "oidc_only"}, "fail")
+		writeError(w, http.StatusForbidden, "This account uses OIDC authentication.")
 		return
 	}
 	ok, err := auth.VerifyPassword(body.Password, u.PasswordHash)
@@ -1123,15 +1136,28 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Password string `json:"password"`
 		Role     string `json:"role"`
+		AuthType string `json:"auth_type"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
-	pwHash, err := auth.HashPassword(body.Password)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+	authType := strings.ToLower(strings.TrimSpace(body.AuthType))
+	if authType == "" {
+		authType = "local"
+	}
+	if authType != "local" && authType != "oidc" {
+		writeError(w, http.StatusBadRequest, "invalid auth_type (must be local or oidc)")
 		return
+	}
+	pwHash := "!oidc-only"
+	if authType == "local" {
+		var err error
+		pwHash, err = auth.HashPassword(body.Password)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	created, err := a.store.Queries.CreateUser(r.Context(), db.CreateUserParams{
@@ -1139,6 +1165,7 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		Username:     strings.TrimSpace(body.Username),
 		PasswordHash: pwHash,
 		Role:         body.Role,
+		AuthType:     authType,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	})
@@ -1146,8 +1173,85 @@ func (a *App) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	a.store.RecordAudit(r.Context(), actor.Username, a.clientIP(r), "user.create", created.Username, map[string]string{"role": created.Role}, "success")
-	writeJSON(w, http.StatusCreated, map[string]string{"id": created.ID, "username": created.Username, "role": created.Role})
+	a.store.RecordAudit(r.Context(), actor.Username, a.clientIP(r), "user.create", created.Username, map[string]string{"role": created.Role, "auth_type": created.AuthType}, "success")
+	writeJSON(w, http.StatusCreated, map[string]string{
+		"id":        created.ID,
+		"username":  created.Username,
+		"role":      created.Role,
+		"auth_type": created.AuthType,
+	})
+}
+
+func (a *App) handleOIDCConfig(w http.ResponseWriter, r *http.Request) {
+	enabled, displayName := a.cfg.OIDC.PublicConfig()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"enabled":      enabled,
+		"display_name": displayName,
+	})
+}
+
+func (a *App) defaultOIDCCallbackURL(r *http.Request) string {
+	scheme := "http"
+	if r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+		scheme = "https"
+	}
+	host := r.Host
+	if fwdHost := strings.TrimSpace(r.Header.Get("X-Forwarded-Host")); fwdHost != "" {
+		host = strings.Split(fwdHost, ",")[0]
+	}
+	return fmt.Sprintf("%s://%s/api/v1/auth/oidc/callback", scheme, strings.TrimSpace(host))
+}
+
+func (a *App) handleOIDCLogin(w http.ResponseWriter, r *http.Request) {
+	authURL, err := a.cfg.OIDC.BeginAuth(r.Context(), a.defaultOIDCCallbackURL(r))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	http.Redirect(w, r, authURL, http.StatusFound)
+}
+
+func redirectOIDCError(w http.ResponseWriter, r *http.Request, msg string) {
+	q := url.Values{}
+	q.Set("oidc_error", msg)
+	http.Redirect(w, r, "/?"+q.Encode(), http.StatusFound)
+}
+
+func (a *App) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
+	ip := a.clientIP(r)
+	if oidcErr := strings.TrimSpace(r.URL.Query().Get("error")); oidcErr != "" {
+		desc := strings.TrimSpace(r.URL.Query().Get("error_description"))
+		if desc != "" {
+			oidcErr = oidcErr + ": " + desc
+		}
+		redirectOIDCError(w, r, oidcErr)
+		return
+	}
+	code := r.URL.Query().Get("code")
+	state := r.URL.Query().Get("state")
+	username, err := a.cfg.OIDC.CompleteAuth(r.Context(), code, state)
+	if err != nil {
+		a.store.RecordAudit(r.Context(), "oidc", ip, "auth.login_oidc", "", map[string]string{"error": err.Error()}, "fail")
+		redirectOIDCError(w, r, err.Error())
+		return
+	}
+	u, err := a.store.Queries.GetUserByUsername(r.Context(), username)
+	if err != nil {
+		a.store.RecordAudit(r.Context(), username, ip, "auth.login_oidc", username, map[string]string{"reason": "not_provisioned"}, "fail")
+		redirectOIDCError(w, r, fmt.Sprintf("User %s is not provisioned in Cairnwall", username))
+		return
+	}
+	if u.AuthType != "oidc" {
+		a.store.RecordAudit(r.Context(), u.Username, ip, "auth.login_oidc", u.Username, map[string]string{"reason": "local_account"}, "fail")
+		redirectOIDCError(w, r, "Local users cannot sign in via OIDC")
+		return
+	}
+	if err := a.createSessionCookie(w, r, u.ID); err != nil {
+		redirectOIDCError(w, r, "Failed to create session")
+		return
+	}
+	a.store.RecordAudit(r.Context(), u.Username, ip, "auth.login_oidc", u.Username, map[string]string{"role": u.Role}, "success")
+	http.Redirect(w, r, "/", http.StatusFound)
 }
 
 func (a *App) handleSPA() http.Handler {

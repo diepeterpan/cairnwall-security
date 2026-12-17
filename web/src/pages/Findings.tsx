@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
-import { ChevronDown, ChevronRight, Layers, List, Loader2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, HelpCircle, Layers, List, Loader2, X } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '../lib/api';
@@ -87,6 +87,7 @@ export function Findings() {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [bulkAllowlisting, setBulkAllowlisting] = useState(false);
+  const [showHelp, setShowHelp] = useState(false);
   const [bulkReason, setBulkReason] = useState('');
   const [bulkExpiryDays, setBulkExpiryDays] = useState(0);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -450,6 +451,13 @@ export function Findings() {
           <p className="text-sm text-stone-500">Review, fix, snooze, or accept risks across scanners, hardening checks, ports, and containers.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button
+            type="button"
+            onClick={() => setShowHelp(true)}
+            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-stone-300 dark:border-stone-700 bg-white dark:bg-stone-900 text-stone-700 dark:text-stone-200 hover:bg-stone-50 dark:hover:bg-stone-800 font-medium"
+          >
+            <HelpCircle className="h-3.5 w-3.5" /> Action Guide
+          </button>
           <div className="inline-flex rounded-lg border border-stone-300 dark:border-stone-700 overflow-hidden bg-white dark:bg-stone-900">
             <button
               type="button"
@@ -707,6 +715,88 @@ export function Findings() {
               </div>
             );
           })}
+        </div>
+      )}
+
+      {showHelp && (
+        <div
+          className="fixed inset-0 z-50 bg-stone-950/50 backdrop-blur-[1px] flex items-center justify-center p-4"
+          onClick={() => setShowHelp(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="risk-action-guide-title"
+        >
+          <div
+            className="w-full max-w-4xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-xl shadow-xl overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-stone-200 dark:border-stone-800 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2">
+                <HelpCircle className="h-4 w-4 text-slate-600 dark:text-slate-400" />
+                <h2 id="risk-action-guide-title" className="text-sm font-semibold text-stone-900 dark:text-stone-100">
+                  Risk Management Action Guide
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowHelp(false)}
+                aria-label="Close action guide"
+                className="p-1 rounded-lg text-stone-500 hover:bg-stone-100 dark:hover:bg-stone-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="p-5 overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="border-b border-stone-200 dark:border-stone-800 text-stone-500 dark:text-stone-400">
+                    <th className="py-2 pr-4 font-semibold">Action</th>
+                    <th className="py-2 pr-4 font-semibold">Overview &amp; Fleet Effect</th>
+                    <th className="py-2 pr-4 font-semibold">Future Scans</th>
+                    <th className="py-2 font-semibold">When to Use</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-stone-100 dark:divide-stone-800 text-stone-700 dark:text-stone-300">
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Acknowledge</td>
+                    <td className="py-2.5 pr-4">Still counts as active (keeps Overview tile &amp; Fleet bullet amber/red)</td>
+                    <td className="py-2.5 pr-4">Stays <code className="font-mono">acknowledged</code> until fixed or changed</td>
+                    <td className="py-2.5">You&apos;ve reviewed it and are actively tracking a fix</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Snooze 24h / 7d</td>
+                    <td className="py-2.5 pr-4">Muted while snoozed (clears amber/red alert temporarily)</td>
+                    <td className="py-2.5 pr-4">Automatically returns to <code className="font-mono">open</code> after 24h or 7d</td>
+                    <td className="py-2.5">Deferring maintenance (e.g., waiting for an upstream rebuild or maintenance window)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Accept / Allowlist</td>
+                    <td className="py-2.5 pr-4">Muted (clears amber/red alert; syncs Hardening &amp; Port exceptions)</td>
+                    <td className="py-2.5 pr-4">Stays <code className="font-mono">allowlisted</code> across rescans until optional Expiry (30d/90d/365d)</td>
+                    <td className="py-2.5">Intentional configuration or accepted risk (e.g., intentional LAN ports or false positive)</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Resolve</td>
+                    <td className="py-2.5 pr-4">Cleared immediately</td>
+                    <td className="py-2.5 pr-4"><strong>Reopens to <code className="font-mono">open</code></strong> on the next scan if still detected</td>
+                    <td className="py-2.5">You fixed the issue now and want rescans to verify it stays gone</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Reopen</td>
+                    <td className="py-2.5 pr-4">Restores item to active (<code className="font-mono">open</code>)</td>
+                    <td className="py-2.5 pr-4">Revokes any synced Hardening/Port exception</td>
+                    <td className="py-2.5">Re-evaluating a previously snoozed, allowlisted, or resolved item</td>
+                  </tr>
+                  <tr>
+                    <td className="py-2.5 pr-4 font-semibold whitespace-nowrap">Quarantine File</td>
+                    <td className="py-2.5 pr-4">Moves detected file to <code className="font-mono">/var/lib/cairnwall/quarantine</code> (<code className="font-mono">0600</code>)</td>
+                    <td className="py-2.5 pr-4">Next YARA/ClamAV/rkhunter scan will no longer find the file</td>
+                    <td className="py-2.5">Confirmed suspicious file from YARA, ClamAV, or rkhunter</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
         </div>
       )}
     </div>

@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN auth_type TEXT NOT NULL DEFAULT 'local';

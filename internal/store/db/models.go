@@ -143,6 +143,7 @@ type User struct {
 	Username          string         `json:"username"`
 	PasswordHash      string         `json:"password_hash"`
 	Role              string         `json:"role"`
+	AuthType          string         `json:"auth_type"`
 	TotpSecretEnc     []byte         `json:"totp_secret_enc"`
 	TotpEnabled       int64          `json:"totp_enabled"`
 	RecoveryCodesHash sql.NullString `json:"recovery_codes_hash"`

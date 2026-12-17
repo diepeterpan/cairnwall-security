@@ -34,9 +34,9 @@ func (q *Queries) CountVerifiedAdmins(ctx context.Context) (int64, error) {
 
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (
-    id, username, password_hash, role, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, username, password_hash, role, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at
+    id, username, password_hash, role, auth_type, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, username, password_hash, role, auth_type, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at
 `
 
 type CreateUserParams struct {
@@ -44,6 +44,7 @@ type CreateUserParams struct {
 	Username          string         `json:"username"`
 	PasswordHash      string         `json:"password_hash"`
 	Role              string         `json:"role"`
+	AuthType          string         `json:"auth_type"`
 	TotpSecretEnc     []byte         `json:"totp_secret_enc"`
 	TotpEnabled       int64          `json:"totp_enabled"`
 	RecoveryCodesHash sql.NullString `json:"recovery_codes_hash"`
@@ -52,11 +53,16 @@ type CreateUserParams struct {
 }
 
 func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, error) {
+	authType := arg.AuthType
+	if authType == "" {
+		authType = "local"
+	}
 	row := q.db.QueryRowContext(ctx, createUser,
 		arg.ID,
 		arg.Username,
 		arg.PasswordHash,
 		arg.Role,
+		authType,
 		arg.TotpSecretEnc,
 		arg.TotpEnabled,
 		arg.RecoveryCodesHash,
@@ -69,6 +75,7 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Username,
 		&i.PasswordHash,
 		&i.Role,
+		&i.AuthType,
 		&i.TotpSecretEnc,
 		&i.TotpEnabled,
 		&i.RecoveryCodesHash,
@@ -97,7 +104,7 @@ func (q *Queries) DeleteUser(ctx context.Context, id string) error {
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, password_hash, role, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at FROM users WHERE id = ? LIMIT 1
+SELECT id, username, password_hash, role, auth_type, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at FROM users WHERE id = ? LIMIT 1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -108,6 +115,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.Username,
 		&i.PasswordHash,
 		&i.Role,
+		&i.AuthType,
 		&i.TotpSecretEnc,
 		&i.TotpEnabled,
 		&i.RecoveryCodesHash,
@@ -118,7 +126,7 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, password_hash, role, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at FROM users WHERE username = ? LIMIT 1
+SELECT id, username, password_hash, role, auth_type, totp_secret_enc, totp_enabled, recovery_codes_hash, created_at, updated_at FROM users WHERE username = ? LIMIT 1
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -129,6 +137,7 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.Username,
 		&i.PasswordHash,
 		&i.Role,
+		&i.AuthType,
 		&i.TotpSecretEnc,
 		&i.TotpEnabled,
 		&i.RecoveryCodesHash,
@@ -139,13 +148,14 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, username, role, totp_enabled, created_at, updated_at FROM users ORDER BY created_at ASC
+SELECT id, username, role, auth_type, totp_enabled, created_at, updated_at FROM users ORDER BY created_at ASC
 `
 
 type ListUsersRow struct {
 	ID          string `json:"id"`
 	Username    string `json:"username"`
 	Role        string `json:"role"`
+	AuthType    string `json:"auth_type"`
 	TotpEnabled int64  `json:"totp_enabled"`
 	CreatedAt   string `json:"created_at"`
 	UpdatedAt   string `json:"updated_at"`
@@ -164,6 +174,7 @@ func (q *Queries) ListUsers(ctx context.Context) ([]ListUsersRow, error) {
 			&i.ID,
 			&i.Username,
 			&i.Role,
+			&i.AuthType,
 			&i.TotpEnabled,
 			&i.CreatedAt,
 			&i.UpdatedAt,

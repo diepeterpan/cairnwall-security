@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"regexp"
+	"strconv"
 	"strings"
 
 	pb "github.com/diepeterpan/cairnwall/internal/gen/cairnwall/v1"
@@ -177,19 +178,37 @@ func syncYAMLField(path string, re *regexp.Regexp, want string) (bool, error) {
 	return true, os.WriteFile(path, []byte(updated), 0o600)
 }
 
+// LocalLAPIHostPort normalizes wildcard LAPI listen addresses (0.0.0.0 / ::)
+// to 127.0.0.1 so local host clients and the local firewall bouncer can connect.
+func LocalLAPIHostPort(listenURI string) string {
+	trimmed := strings.TrimSpace(listenURI)
+	if trimmed == "" {
+		return "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(trimmed)
+	if err != nil {
+		return trimmed
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		return net.JoinHostPort("127.0.0.1", port)
+	}
+	return trimmed
+}
+
 func syncCrowdSecPortConfigs(listenURI string) (bool, error) {
 	if listenURI == "" {
 		return false, nil
 	}
-	c1, err := syncYAMLField(crowdsecCredsPath, reCredsURL, "http://"+listenURI)
+	localURI := LocalLAPIHostPort(listenURI)
+	c1, err := syncYAMLField(crowdsecCredsPath, reCredsURL, "http://"+localURI)
 	if err != nil {
 		return false, err
 	}
-	c2, err := syncYAMLField(crowdsecBouncerPath, reBouncerAPIURL, "http://"+listenURI+"/")
+	c2, err := syncYAMLField(crowdsecBouncerPath, reBouncerAPIURL, "http://"+localURI+"/")
 	if err != nil {
 		return c1, err
 	}
-	c3, err := syncYAMLField(crowdsecBouncerLocalPath, reBouncerAPIURL, "http://"+listenURI+"/")
+	c3, err := syncYAMLField(crowdsecBouncerLocalPath, reBouncerAPIURL, "http://"+localURI+"/")
 	if err != nil {
 		return c1 || c2, err
 	}
@@ -380,6 +399,19 @@ func EnsureCrowdSecLAPIPort() (bool, string, string, error) {
 	if _, err := exec.LookPath("cscli"); err != nil {
 		return false, "", "", nil
 	}
+	if envAddr := strings.TrimSpace(os.Getenv("CAIRNWALL_CROWDSEC_LAPI_ADDR")); envAddr != "" {
+		if h, pStr, err := net.SplitHostPort(envAddr); err == nil {
+			if pNum, pErr := strconv.ParseUint(pStr, 10, 32); pErr == nil && pNum > 0 && pNum <= 65535 {
+				cur := readCrowdSecListenURI()
+				want := net.JoinHostPort(h, strconv.Itoa(int(pNum)))
+				if cur != want {
+					if applied, setErr := SetCrowdSecLAPI(h, uint32(pNum)); setErr == nil {
+						return true, applied, readCrowdSecPortNote(applied), nil
+					}
+				}
+			}
+		}
+	}
 	curURI := readCrowdSecListenURI()
 	if exec.Command("systemctl", "is-active", "--quiet", "crowdsec").Run() == nil {
 		bHealed, _ := EnsureCrowdSecBouncer()
@@ -446,6 +478,9 @@ func GetCrowdSecStatus() *pb.GetCrowdSecStatusResponse {
 			}
 		}
 	}
+	if out, err := exec.Command("cscli", "bouncers", "list", "-o", "json").Output(); err == nil {
+		resp.Bouncers = ParseCrowdSecBouncersJSON(out)
+	}
 	resp.RecentLogs = readServiceLogs("/var/log/crowdsec.log", "crowdsec", resp.ServiceActive)
 	resp.BouncerLogs = readServiceLogs("/var/log/crowdsec-firewall-bouncer.log", "crowdsec-firewall-bouncer", true)
 	return resp
@@ -484,4 +519,144 @@ func CrowdSecBanIP(ip, duration, reason string) error {
 
 func CrowdSecUnbanIP(ip string) error {
 	return exec.Command("cscli", "decisions", "delete", "-i", ip).Run()
+}
+
+var reBouncerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$`)
+
+// ValidateCrowdSecBouncerName checks that a bouncer name is safe for cscli.
+func ValidateCrowdSecBouncerName(name string) error {
+	n := strings.TrimSpace(name)
+	if !reBouncerName.MatchString(n) {
+		return fmt.Errorf("invalid bouncer name %q (use 1-64 letters, digits, '.', '_', or '-')", name)
+	}
+	return nil
+}
+
+// ParseCrowdSecBouncersJSON parses `cscli bouncers list -o json` output.
+func ParseCrowdSecBouncersJSON(out []byte) []*pb.CrowdSecBouncer {
+	var raw []struct {
+		Name      string `json:"name"`
+		IPAddress string `json:"ip_address"`
+		Revoked   bool   `json:"revoked"`
+		Valid     *bool  `json:"valid"`
+		Type      string `json:"type"`
+		LastPull  string `json:"last_pull"`
+		Version   string `json:"version"`
+	}
+	if json.Unmarshal(out, &raw) != nil {
+		return nil
+	}
+	res := make([]*pb.CrowdSecBouncer, 0, len(raw))
+	for _, b := range raw {
+		valid := !b.Revoked
+		if b.Valid != nil {
+			valid = *b.Valid
+		}
+		res = append(res, &pb.CrowdSecBouncer{
+			Name:      b.Name,
+			IpAddress: b.IPAddress,
+			Valid:     valid,
+			Type:      b.Type,
+			LastPull:  b.LastPull,
+			Version:   b.Version,
+		})
+	}
+	return res
+}
+
+// AddCrowdSecBouncer registers a new bouncer via `cscli bouncers add <name> -o raw` and returns its one-time API key.
+func AddCrowdSecBouncer(name string) (string, error) {
+	n := strings.TrimSpace(name)
+	if err := ValidateCrowdSecBouncerName(n); err != nil {
+		return "", err
+	}
+	out, err := exec.Command("cscli", "bouncers", "add", n, "-o", "raw").CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return "", fmt.Errorf("cscli bouncers add: %s", msg)
+	}
+	key := strings.TrimSpace(string(out))
+	if key == "" {
+		return "", fmt.Errorf("cscli returned empty API key")
+	}
+	return key, nil
+}
+
+// IsProtectedHostBouncer reports whether a bouncer is Cairnwall's or Debian's local host firewall bouncer.
+func IsProtectedHostBouncer(name string) bool {
+	n := strings.TrimSpace(name)
+	return n == "cairnwall-firewall-bouncer" || strings.HasPrefix(n, "FirewallBouncer-")
+}
+
+// DeleteCrowdSecBouncer removes a registered bouncer (refusing to delete the local host firewall bouncer).
+func DeleteCrowdSecBouncer(name string) error {
+	n := strings.TrimSpace(name)
+	if err := ValidateCrowdSecBouncerName(n); err != nil {
+		return err
+	}
+	if IsProtectedHostBouncer(n) {
+		return fmt.Errorf("cannot delete %s (local host firewall bouncer)", n)
+	}
+	out, err := exec.Command("cscli", "bouncers", "delete", n).CombinedOutput()
+	if err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return fmt.Errorf("cscli bouncers delete: %s", msg)
+	}
+	return nil
+}
+
+// SetCrowdSecLAPI updates CrowdSec's listen_uri in /etc/crowdsec/config.yaml, keeps local
+// credentials/bouncer configs pointing to 127.0.0.1:<port>, and restarts CrowdSec.
+func SetCrowdSecLAPI(bindAddr string, port uint32) (string, error) {
+	if _, err := exec.LookPath("cscli"); err != nil {
+		return "", fmt.Errorf("crowdsec (cscli) is not installed")
+	}
+	if port == 0 || port > 65535 {
+		return "", fmt.Errorf("invalid port %d (must be 1-65535)", port)
+	}
+	b := strings.TrimSpace(bindAddr)
+	if b == "" {
+		b = "127.0.0.1"
+	}
+	if net.ParseIP(b) == nil {
+		return "", fmt.Errorf("invalid bind address %q", b)
+	}
+	listenURI := net.JoinHostPort(b, strconv.Itoa(int(port)))
+
+	raw, err := os.ReadFile(crowdsecConfigPath)
+	if err != nil {
+		return "", fmt.Errorf("read %s: %w", crowdsecConfigPath, err)
+	}
+	if !reCrowdSecListenURI.Match(raw) {
+		return "", fmt.Errorf("listen_uri not found in %s", crowdsecConfigPath)
+	}
+	updated := reCrowdSecListenURI.ReplaceAllStringFunc(string(raw), func(match string) string {
+		idx := strings.Index(match, "listen_uri:")
+		if idx < 0 {
+			return match
+		}
+		return match[:idx] + "listen_uri: " + listenURI
+	})
+	if err := os.WriteFile(crowdsecConfigPath, []byte(updated), 0o644); err != nil {
+		return "", fmt.Errorf("write %s: %w", crowdsecConfigPath, err)
+	}
+	if _, err := syncCrowdSecPortConfigs(listenURI); err != nil {
+		return listenURI, err
+	}
+	_ = os.Remove(crowdsecPortNotePath)
+	if out, err := exec.Command("systemctl", "restart", "crowdsec").CombinedOutput(); err != nil {
+		msg := strings.TrimSpace(string(out))
+		if msg == "" {
+			msg = err.Error()
+		}
+		return listenURI, fmt.Errorf("restart crowdsec: %s", msg)
+	}
+	_, _ = EnsureCrowdSecBouncer()
+	return listenURI, nil
 }

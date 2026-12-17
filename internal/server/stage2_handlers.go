@@ -53,6 +53,9 @@ func (a *App) registerStage2Routes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/ids/crowdsec/bouncer/service", a.requireRole("admin", a.handleControlCrowdSecUnit("crowdsec-firewall-bouncer", "crowdsec.bouncer.service")))
 	mux.Handle("POST /api/v1/ids/crowdsec/ban", a.requireRole("operator", http.HandlerFunc(a.handleCrowdSecBan)))
 	mux.Handle("POST /api/v1/ids/crowdsec/unban", a.requireRole("operator", http.HandlerFunc(a.handleCrowdSecUnban)))
+	mux.Handle("POST /api/v1/ids/crowdsec/lapi", a.requireRole("admin", http.HandlerFunc(a.handleSetCrowdSecLAPI)))
+	mux.Handle("POST /api/v1/ids/crowdsec/bouncers", a.requireRole("admin", http.HandlerFunc(a.handleAddCrowdSecBouncer)))
+	mux.Handle("DELETE /api/v1/ids/crowdsec/bouncers/{name}", a.requireRole("admin", http.HandlerFunc(a.handleDeleteCrowdSecBouncer)))
 
 	// Per-Tool Resource Priority
 	mux.Handle("POST /api/v1/jobs/{module}/priority", a.requireRole("admin", http.HandlerFunc(a.handleUpdateJobPriority)))
@@ -971,6 +974,100 @@ func (a *App) handleCrowdSecUnban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "crowdsec.unban", body.IP, nil, "success")
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *App) handleSetCrowdSecLAPI(w http.ResponseWriter, r *http.Request) {
+	u := r.Context().Value(userCtxKey).(authedUser)
+	var body struct {
+		BindAddress string `json:"bind_address"`
+		Port        uint32 `json:"port"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	conn, ctx, err := a.rpc.DialNode(r.Context(), nodeIDFromRequest(r))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer conn.Close()
+	resp, err := pb.NewIDSServiceClient(conn).SetCrowdSecLAPI(ctx, &pb.SetCrowdSecLAPIConfigRequest{
+		BindAddress: body.BindAddress,
+		Port:        body.Port,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	status := "success"
+	if !resp.GetSuccess() {
+		status = "fail"
+	}
+	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "crowdsec.lapi.update", resp.GetListenUri(), body, status)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *App) handleAddCrowdSecBouncer(w http.ResponseWriter, r *http.Request) {
+	u := r.Context().Value(userCtxKey).(authedUser)
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid JSON")
+		return
+	}
+	if err := adapters.ValidateCrowdSecBouncerName(body.Name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	conn, ctx, err := a.rpc.DialNode(r.Context(), nodeIDFromRequest(r))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer conn.Close()
+	resp, err := pb.NewIDSServiceClient(conn).AddCrowdSecBouncer(ctx, &pb.AddCrowdSecBouncerRequest{
+		Name: strings.TrimSpace(body.Name),
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	status := "success"
+	if !resp.GetSuccess() {
+		status = "fail"
+	}
+	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "crowdsec.bouncer.add", strings.TrimSpace(body.Name), nil, status)
+	writeJSON(w, http.StatusOK, resp)
+}
+
+func (a *App) handleDeleteCrowdSecBouncer(w http.ResponseWriter, r *http.Request) {
+	u := r.Context().Value(userCtxKey).(authedUser)
+	name := strings.TrimSpace(r.PathValue("name"))
+	if err := adapters.ValidateCrowdSecBouncerName(name); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	conn, ctx, err := a.rpc.DialNode(r.Context(), nodeIDFromRequest(r))
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	defer conn.Close()
+	resp, err := pb.NewIDSServiceClient(conn).DeleteCrowdSecBouncer(ctx, &pb.DeleteCrowdSecBouncerRequest{
+		Name: name,
+	})
+	if err != nil {
+		writeError(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	status := "success"
+	if !resp.GetSuccess() {
+		status = "fail"
+	}
+	a.store.RecordAudit(r.Context(), u.Username, a.clientIP(r), "crowdsec.bouncer.delete", name, nil, status)
 	writeJSON(w, http.StatusOK, resp)
 }
 

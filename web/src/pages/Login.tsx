@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ShieldAlert } from 'lucide-react';
 import { CairnLogo } from '../components/CairnLogo';
 import { apiFetch } from '../lib/api';
@@ -11,6 +11,39 @@ export function Login() {
   const [totpCode, setTotpCode] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [oidcConfig, setOidcConfig] = useState<{ enabled: boolean; display_name: string }>({
+    enabled: false,
+    display_name: 'SSO / OIDC',
+  });
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const oidcErr = params.get('oidc_error');
+    if (oidcErr) {
+      setError(oidcErr);
+      params.delete('oidc_error');
+      const qs = params.toString();
+      window.history.replaceState({}, '', `${window.location.pathname}${qs ? `?${qs}` : ''}`);
+    }
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    fetch('/api/v1/auth/oidc/config', { credentials: 'include' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (active && data && typeof data.enabled === 'boolean') {
+          setOidcConfig({
+            enabled: data.enabled,
+            display_name: data.display_name || 'SSO / OIDC',
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -92,6 +125,25 @@ export function Login() {
             {busy ? 'Signing in...' : 'Sign in'}
           </button>
         </form>
+
+        {oidcConfig.enabled && (
+          <>
+            <div className="flex items-center gap-3 text-xs text-stone-400">
+              <span className="flex-1 h-px bg-stone-200 dark:bg-stone-800" />
+              <span>or</span>
+              <span className="flex-1 h-px bg-stone-200 dark:bg-stone-800" />
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = '/api/v1/auth/oidc/login';
+              }}
+              className="w-full px-4 py-2 rounded-lg border border-stone-300 dark:border-stone-700 bg-stone-50 hover:bg-stone-100 dark:bg-stone-950 dark:hover:bg-stone-800 text-stone-800 dark:text-stone-100 text-sm font-medium"
+            >
+              Sign in with {oidcConfig.display_name}
+            </button>
+          </>
+        )}
       </div>
     </div>
   );

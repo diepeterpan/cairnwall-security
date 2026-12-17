@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/diepeterpan/cairnwall/internal/auth"
 	"github.com/diepeterpan/cairnwall/internal/crypto"
 	"github.com/diepeterpan/cairnwall/internal/server"
 	"github.com/diepeterpan/cairnwall/internal/store"
@@ -57,6 +58,7 @@ func main() {
 	listenAddr := envOr("CAIRNWALL_LISTEN", ":8443")
 	trustedProxies := server.ParseTrustedProxies(os.Getenv("CAIRNWALL_TRUSTED_PROXIES"))
 	disableTOTP := resolveDisableTOTP()
+	oidcSvc := auth.NewOIDCService(auth.LoadOIDCConfigFromEnv())
 
 	cipher, err := crypto.LoadOrCreateMasterKey(os.Getenv("CAIRNWALL_MASTER_KEY"), filepath.Join(dataDir, "master.key"))
 	if err != nil {
@@ -89,6 +91,7 @@ func main() {
 		AgentsDir:      agentsDir,
 		TrustedProxies: trustedProxies,
 		DisableTOTP:    disableTOTP,
+		OIDC:           oidcSvc,
 	}, st, cipher, web.Dist)
 
 	app.StartScheduler(context.Background())

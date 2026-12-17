@@ -109,3 +109,26 @@ func (s *Server) CrowdSecUnbanIP(_ context.Context, req *pb.CrowdSecUnbanIPReque
 	}
 	return &pb.UnbanIPResponse{Success: true, Message: "Unbanned via CrowdSec"}, nil
 }
+
+func (s *Server) SetCrowdSecLAPI(_ context.Context, req *pb.SetCrowdSecLAPIConfigRequest) (*pb.SetCrowdSecLAPIConfigResponse, error) {
+	uri, err := adapters.SetCrowdSecLAPI(req.GetBindAddress(), req.GetPort())
+	if err != nil {
+		return &pb.SetCrowdSecLAPIConfigResponse{Success: false, ListenUri: uri, Message: err.Error()}, nil
+	}
+	return &pb.SetCrowdSecLAPIConfigResponse{Success: true, ListenUri: uri, Message: "CrowdSec LAPI updated to " + uri}, nil
+}
+
+func (s *Server) AddCrowdSecBouncer(_ context.Context, req *pb.AddCrowdSecBouncerRequest) (*pb.AddCrowdSecBouncerResponse, error) {
+	key, err := adapters.AddCrowdSecBouncer(req.GetName())
+	if err != nil {
+		return &pb.AddCrowdSecBouncerResponse{Success: false, Name: req.GetName(), Message: err.Error()}, nil
+	}
+	return &pb.AddCrowdSecBouncerResponse{Success: true, Name: req.GetName(), ApiKey: key, Message: "Bouncer registered"}, nil
+}
+
+func (s *Server) DeleteCrowdSecBouncer(_ context.Context, req *pb.DeleteCrowdSecBouncerRequest) (*pb.DeleteCrowdSecBouncerResponse, error) {
+	if err := adapters.DeleteCrowdSecBouncer(req.GetName()); err != nil {
+		return &pb.DeleteCrowdSecBouncerResponse{Success: false, Message: err.Error()}, nil
+	}
+	return &pb.DeleteCrowdSecBouncerResponse{Success: true, Message: "Bouncer revoked"}, nil
+}

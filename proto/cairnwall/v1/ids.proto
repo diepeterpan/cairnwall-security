@@ -12,6 +12,9 @@ service IDSService {
   rpc GetCrowdSecStatus(GetCrowdSecStatusRequest) returns (GetCrowdSecStatusResponse);
   rpc CrowdSecBanIP(CrowdSecBanIPRequest) returns (BanIPResponse);
   rpc CrowdSecUnbanIP(CrowdSecUnbanIPRequest) returns (UnbanIPResponse);
+  rpc SetCrowdSecLAPI(SetCrowdSecLAPIConfigRequest) returns (SetCrowdSecLAPIConfigResponse);
+  rpc AddCrowdSecBouncer(AddCrowdSecBouncerRequest) returns (AddCrowdSecBouncerResponse);
+  rpc DeleteCrowdSecBouncer(DeleteCrowdSecBouncerRequest) returns (DeleteCrowdSecBouncerResponse);
 }
 
 message GetCrowdSecStatusRequest {}
@@ -24,6 +27,15 @@ message CrowdSecDecision {
   string duration = 5;
 }
 
+message CrowdSecBouncer {
+  string name = 1;
+  string ip_address = 2;
+  bool valid = 3;
+  string type = 4;
+  string last_pull = 5;
+  string version = 6;
+}
+
 message GetCrowdSecStatusResponse {
   bool installed = 1;
   bool service_active = 2;
@@ -34,6 +46,38 @@ message GetCrowdSecStatusResponse {
   string port_reassigned_note = 7;
   repeated string bouncer_logs = 8;
   string bouncer_error = 9;
+  repeated CrowdSecBouncer bouncers = 10;
+}
+
+message SetCrowdSecLAPIConfigRequest {
+  string bind_address = 1;
+  uint32 port = 2;
+}
+
+message SetCrowdSecLAPIConfigResponse {
+  bool success = 1;
+  string listen_uri = 2;
+  string message = 3;
+}
+
+message AddCrowdSecBouncerRequest {
+  string name = 1;
+}
+
+message AddCrowdSecBouncerResponse {
+  bool success = 1;
+  string name = 2;
+  string api_key = 3;
+  string message = 4;
+}
+
+message DeleteCrowdSecBouncerRequest {
+  string name = 1;
+}
+
+message DeleteCrowdSecBouncerResponse {
+  bool success = 1;
+  string message = 2;
 }
 
 message CrowdSecBanIPRequest {

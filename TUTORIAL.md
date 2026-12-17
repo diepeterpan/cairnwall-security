@@ -100,6 +100,39 @@ volumes:
 | `CAIRNWALL_ENABLE_TOTP` | *(unset)* | Set to `true` (or `CAIRNWALL_DISABLE_TOTP=false`) to require TOTP 2FA. |
 | `CAIRNWALL_MASTER_KEY` | *(auto-generated)* | Optional hex/base64 32-byte key for AES-256-GCM column encryption (otherwise auto-generated in `/data/master.key`). |
 | `CAIRNWALL_TRUSTED_PROXIES` | *(unset)* | Comma-separated CIDRs (e.g. `172.18.0.0/16,127.0.0.1/32`) when running behind Caddy, Traefik, or Nginx so client IPs are preserved. |
+| `CAIRNWALL_OIDC_ENABLED` | `false` | Enable OpenID Connect (OIDC) SSO login button (`true` / `1` / `yes` / `on`). |
+| `CAIRNWALL_OIDC_ISSUER_URL` | *(unset)* | OIDC provider base URL (e.g. `https://auth.example.com`). |
+| `CAIRNWALL_OIDC_CLIENT_ID` | *(unset)* | OIDC client ID registered in your provider (e.g. `cairnwall`). |
+| `CAIRNWALL_OIDC_CLIENT_SECRET` | *(unset)* | Optional OIDC client secret (leave empty for public PKCE clients). |
+| `CAIRNWALL_OIDC_REDIRECT_URI` | *(auto-detected)* | Optional override for `/api/v1/auth/oidc/callback` (defaults to request origin / `X-Forwarded-*`). |
+| `CAIRNWALL_OIDC_DISPLAY_NAME` | `SSO / OIDC` | Label shown on the login button (e.g. `Authelia`). |
+| `CAIRNWALL_OIDC_SCOPES` | `openid profile email` | Space-separated OIDC scopes requested during login. |
+| `CAIRNWALL_OIDC_USERNAME_CLAIM` | `preferred_username` | Claim mapped to Cairnwall's pre-provisioned username (`preferred_username` → `email` → `sub` fallback). |
+
+### OIDC / Authelia SSO Setup (Optional)
+
+Cairnwall supports **OIDC SSO** with **PKCE `S256`** and JWKS verification, with strict Local/OIDC separation and **no auto-provisioning**:
+
+1. Set the `CAIRNWALL_OIDC_*` environment variables above on the `cairnwall` container.
+2. Add a client in your Authelia `configuration.yml`:
+   ```yaml
+   identity_providers:
+     oidc:
+       clients:
+         - client_id: cairnwall
+           client_name: Cairnwall
+           client_secret: '$pbkdf2-sha512$...' # or public: true for PKCE without secret
+           authorization_policy: two_factor
+           redirect_uris:
+             - https://cairnwall.example.com/api/v1/auth/oidc/callback
+           scopes:
+             - openid
+             - profile
+             - email
+           userinfo_signed_response_alg: none
+   ```
+3. In Cairnwall, go to **Settings & Access Control → Create User**, set **Auth Type** to **OIDC / SSO (Authelia)**, and enter the exact `preferred_username` from Authelia (no local password or 2FA is stored for OIDC users).
+4. On the login screen, click **Sign in with Authelia** (or your configured `CAIRNWALL_OIDC_DISPLAY_NAME`). Local users cannot sign in via OIDC, and OIDC users cannot sign in via local password.
 
 [Back to Table of Contents](#table-of-contents)
 
@@ -176,6 +209,8 @@ Open **Modules & Agent** from the sidebar to see what is installed, RAM usage es
 - **IDS & Bans (`/ids`):** Switch between **Fail2ban** and **CrowdSec** tabs to pick presets, inspect active bans/decisions, ban/unban IPs manually, start/stop/restart the CrowdSec service or Firewall Bouncer, and view daemon logs.
 
 ![IDS and Bans (CrowdSec)](docs/screenshots/05-ids-crowdsec.png)
+
+  - **External Bouncers (e.g. OpenWrt Router):** Under **LAPI Network Listener**, set **Bind Address** to `0.0.0.0` (or a specific LAN IP) and your chosen port (or set `CAIRNWALL_CROWDSEC_LAPI_ADDR` on `cairnwall-agent`), then click **Save & Restart CrowdSec**. If UFW is active, allow that TCP port from your router's IP only (`ufw allow from <openwrt-ip> to any port <port> proto tcp`). Under **External Bouncers & API Keys**, enter a name (e.g. `openwrt-router`), click **Generate Key**, and copy the one-time API key + `api_url` snippet into your OpenWrt bouncer config.
 
 - **Malware & Scans (`/malware`):** Configure **YARA**, **rkhunter**, **ClamAV** (scan paths, presets, Wake-Scan-Sleep, **Update Signatures**, **Quarantine Vault**), and **AIDE** (**Accept Baseline**).
 
@@ -289,12 +324,15 @@ Open **Risk Management** (or click the **Unresolved Risks** tile on Overview) fo
 - Items are grouped by **Module → Sub-Module** (e.g., `Host Hardening → SSH & Kernel Checks`, `Ports & Firewall → Exposed Ports`, `Container Security → Trivy Image CVEs`), with a **Grouped / Flat** toggle.
 - Check individual rows or click **Select All** on any Module or Sub-Module header to apply **Acknowledge**, **Snooze 24h / 7d**, **Accept / Allowlist** (with one shared **Reason** and optional **Expiry**: Permanent, 30d, 90d, 365d), **Resolve**, or **Reopen** in bulk.
 
-### Risk Statuses
-- **Open:** Active issue requiring review.
-- **Acknowledged:** You've seen it and are tracking it (keeps amber/red posture until resolved or allowlisted).
-- **Snoozed (`24h` / `7d`):** Temporarily muted until the timer expires.
-- **Accepted / Allowlisted:** Permanently or temporarily accepted with a recorded reason (stops turning Overview tiles amber/red).
-- **Resolved:** Issue fixed (or automatically resolved when a subsequent scan/DB update confirms it is gone).
+### Risk Statuses & Actions
+
+| Action | Status Set | Overview & Fleet Effect | Future Scans | When to Use |
+| :--- | :--- | :--- | :--- | :--- |
+| **Acknowledge** | `acknowledged` | Still counts as active (keeps Overview tile & Fleet bullet amber/red) | Stays `acknowledged` until fixed or changed | You've reviewed it and are actively tracking a fix. |
+| **Snooze 24h / 7d** | `snoozed` | Muted while snoozed (clears amber/red alert temporarily) | Automatically returns to `open` after 24h or 7d | Deferring maintenance (e.g., waiting for an upstream image rebuild). |
+| **Accept / Allowlist** | `allowlisted` | Muted (clears amber/red alert; syncs Hardening & Port exceptions) | Stays `allowlisted` across rescans until optional **Expiry** (`30d` / `90d` / `365d`) | Intentional configuration or accepted risk (e.g., intentional LAN ports or false positive). |
+| **Resolve** | `resolved` | Cleared immediately | **Reopens to `open`** on the next scan if still detected | You fixed the issue now and want rescans to verify it stays gone. |
+| **Reopen** | `open` | Restores item to active (`open`) | Revokes any synced Hardening/Port exception | Re-evaluating a previously snoozed, allowlisted, or resolved item. |
 
 ### Quick Actions
 - **`Fix on Hardening →`**: Jumps straight to `/hardening` for `hardening` items.
